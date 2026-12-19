@@ -69,12 +69,10 @@ El script normaliza encabezados (ignora mayúsculas, tildes y espacios). Columna
 Pensado para seguimiento técnico detallado de obra con reportes numerados por PK, fecha y maquinaria.
 
 - Agrupa por la columna `bloque` y opcionalmente por `subbloque` (por ejemplo, `MES DE ABRIL 2026`).
-- Cada ficha (`numero_ficha`) genera una cabecera con el formato:
-  `REPORTE FOTOGRÁFICO N.º XX | <titulo_cabecera>`.
-- Permite asociar **varias imágenes** a la misma ficha de dos formas:
-  - Repitiendo varias filas con el mismo `numero_ficha`.
-  - Indicando varios nombres de imagen separados por punto y coma (`;`) en una misma celda.
-  Cuando una ficha tiene varias imágenes, se disponen en una cuadrícula de 2 columnas (si el número es impar, la última imagen se centra ocupando todo el ancho).
+- Cada fila/imagen del Excel genera su propia **tabla independiente con una única fotografía** centrada a todo el ancho disponible de la celda (manteniendo la proporción y la orientación EXIF).
+- Numeración correlativa automática en la cabecera, aunque varias fotos compartan el mismo bloque, subbloque o texto:
+  `REPORTE FOTOGRÁFICO N.º 01 | <titulo_cabecera>`, `N.º 02`, `N.º 03`...
+- Si una celda de la columna `archivo` (o `imagenes`) contiene varios nombres separados por punto y coma (`;`), se separan automáticamente para crear una tabla individual por cada fotografía **conservando sus datos técnicos**.
 - Debajo coloca una tabla con los campos técnicos:
   - `FECHA Y UBICACIÓN`
   - `ELEMENTO INTERVENIDO`
@@ -89,9 +87,9 @@ Pensado para seguimiento técnico detallado de obra con reportes numerados por P
 | --- | :---: | --- | --- |
 | `bloque` | Sí | Bloque principal (ej. `BLOQUE I: MOVIMIENTO DE TIERRAS`). | `fase`, `seccion` |
 | `subbloque` | No | Subgrupo opcional, como el mes (ej. `MES DE ABRIL 2026`). | `mes`, `periodo`, `sub_bloque` |
-| `numero_ficha` | Sí | Número identificador del reporte (ej. `1` se formatea como `01`). | `n_ficha`, `num_ficha`, `ficha`, `id_ficha` |
-| `titulo_cabecera` | No | Título mostrado junto al número en la cabecera de la ficha. | `titulo`, `cabecera`, `asunto`, `actividad` |
-| `imagenes` | Sí | Nombre(s) de archivo. Para varias fotos en una celda, separar con `;`. | `imagen`, `archivo`, `archivos`, `fotos`, `foto`, `nombre_archivo` |
+| `numero_ficha` | No | Columna informativa opcional (la numeración final de los reportes es siempre correlativa: `01`, `02`, `03`...). | `n_ficha`, `num_ficha`, `ficha`, `id_ficha` |
+| `titulo_cabecera` | No | Título mostrado junto al número en la cabecera del reporte. | `titulo`, `cabecera`, `asunto`, `actividad` |
+| `archivo` | Sí | Nombre(s) de archivo. Si se separan varios con `;`, se genera una tabla independiente por cada foto conservando los datos de la fila. | `archivos`, `imagenes`, `imagen`, `fotos`, `foto`, `nombre_archivo`, `fichero`, `ruta_imagen` |
 | `fecha_ubicacion` | No | Fecha, PK y ubicación. Si no existe, se compone desde `fecha`, `pk` y `ubicacion`. | `fecha_y_ubicacion` |
 | `elemento_intervenido` | No | Elemento o unidad de obra registrada. | `elemento`, `unidad_obra` |
 | `medios_maquinaria` | No | Equipos, maquinaria o medios empleados. | `medios`, `maquinaria`, `equipos` |

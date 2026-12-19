@@ -6,8 +6,9 @@ Soporta dos modos:
   - simple: fotos agrupadas por bloques, con tabla resumen inicial, emparejado
             automático de fotos verticales consecutivas y pie correlativo.
   - ficha:  reportes detallados con PK agrupados por bloques y subbloques
-            (p. ej. meses), cabecera por ficha, cuadrícula de imágenes de
-            2 columnas y tabla técnica de metadatos (omitiendo campos vacíos).
+            (p. ej. meses), con una sola fotografía centrada por tabla y
+            numeración correlativa (N.º 01, 02, 03...), cabecera por reporte y
+            tabla técnica de metadatos (omitiendo campos vacíos).
 """
 
 from __future__ import annotations
@@ -18,7 +19,7 @@ import re
 import sys
 import unicodedata
 from collections import defaultdict
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -59,7 +60,7 @@ class FichaReporte:
     subbloque: str
     numero_ficha: str
     titulo_cabecera: str
-    imagenes_ref: List[str] = field(default_factory=list)
+    imagen_ref: str = ""
     fecha_ubicacion: str = ""
     elemento_intervenido: str = ""
     medios_maquinaria: str = ""
@@ -743,18 +744,14 @@ def _insertar_par_vertical_simple(
 def construir_datos_ficha(
     registros: List[Dict[str, str]],
 ) -> List[Tuple[str, List[Tuple[str, List[FichaReporte]]]]]:
-    """Agrupa las filas del Excel por bloque, subbloque y numero_ficha."""
+    """Crea una ficha independiente por cada imagen del Excel, con numeración correlativa."""
     orden_bloques: List[str] = []
     bloques: Dict[str, List[str]] = defaultdict(list)
     subbloques_fichas: Dict[Tuple[str, str], List[FichaReporte]] = defaultdict(list)
-    mapa_fichas: Dict[Tuple[str, str, str], FichaReporte] = {}
 
-    for idx, fila in enumerate(registros, start=2):
+    for fila in registros:
         bloque = obtener_campo(fila, ("bloque", "fase", "seccion")) or "SIN BLOQUE"
         subbloque = obtener_campo(fila, ("subbloque", "mes", "periodo", "sub_bloque"))
-        num_ficha_raw = obtener_campo(fila, ("numero_ficha", "n_ficha", "num_ficha", "ficha", "id_ficha"))
-        num_ficha = formatear_numero_ficha(num_ficha_raw) if num_ficha_raw else f"{idx - 1:02d}"
-
         titulo_cab = obtener_campo(
             fila,
             ("titulo_cabecera", "titulo", "cabecera", "asunto", "actividad"),
@@ -762,9 +759,9 @@ def construir_datos_ficha(
 
         imagenes_raw = obtener_campo(
             fila,
-            ("imagenes", "imagen", "archivo", "archivos", "fotos", "foto", "nombre_archivo", "fichero"),
+            ("archivo", "archivos", "imagenes", "imagen", "fotos", "foto", "nombre_archivo", "fichero", "ruta_imagen"),
         )
-        lista_imgs = [p.strip() for p in imagenes_raw.split(";") if p.strip()] if imagenes_raw else []
+        lista_imgs = [p.strip() for p in imagenes_raw.split(";") if p.strip()] if imagenes_raw else [""]
 
         fecha_ubicacion = obtener_campo(fila, ("fecha_ubicacion", "fecha_y_ubicacion"))
         if not fecha_ubicacion:
@@ -785,47 +782,37 @@ def construir_datos_ficha(
         descripcion = obtener_campo(fila, ("descripcion_tecnica", "descripcion", "detalle", "observaciones"))
         seguridad = obtener_campo(fila, ("seguridad_y_control", "seguridad_control", "seguridad", "control_calidad"))
 
-        clave_ficha = (bloque, subbloque, num_ficha)
-        if clave_ficha not in mapa_fichas:
+        if bloque not in bloques:
+            orden_bloques.append(bloque)
+        if subbloque not in bloques[bloque]:
+            bloques[bloque].append(subbloque)
+
+        for img_ref in lista_imgs:
             ficha = FichaReporte(
                 bloque=bloque,
                 subbloque=subbloque,
-                numero_ficha=num_ficha,
+                numero_ficha="",
                 titulo_cabecera=titulo_cab,
-                imagenes_ref=list(lista_imgs),
+                imagen_ref=img_ref,
                 fecha_ubicacion=fecha_ubicacion,
                 elemento_intervenido=elemento,
                 medios_maquinaria=medios,
                 descripcion_tecnica=descripcion,
                 seguridad_control=seguridad,
             )
-            mapa_fichas[clave_ficha] = ficha
-            if bloque not in bloques:
-                orden_bloques.append(bloque)
-            if subbloque not in bloques[bloque]:
-                bloques[bloque].append(subbloque)
             subbloques_fichas[(bloque, subbloque)].append(ficha)
-        else:
-            ficha = mapa_fichas[clave_ficha]
-            for img in lista_imgs:
-                if img not in ficha.imagenes_ref:
-                    ficha.imagenes_ref.append(img)
-            if not ficha.titulo_cabecera and titulo_cab:
-                ficha.titulo_cabecera = titulo_cab
-            if not ficha.fecha_ubicacion and fecha_ubicacion:
-                ficha.fecha_ubicacion = fecha_ubicacion
-            if not ficha.elemento_intervenido and elemento:
-                ficha.elemento_intervenido = elemento
-            if not ficha.medios_maquinaria and medios:
-                ficha.medios_maquinaria = medios
-            if not ficha.descripcion_tecnica and descripcion:
-                ficha.descripcion_tecnica = descripcion
-            if not ficha.seguridad_control and seguridad:
-                ficha.seguridad_control = seguridad
 
+    # Numeración correlativa en orden final de aparición (01, 02, 03...)
+    correlativo = 0
     resultado: List[Tuple[str, List[Tuple[str, List[FichaReporte]]]]] = []
     for blq in orden_bloques:
-        lista_sub = [(sub, subbloques_fichas[(blq, sub)]) for sub in bloques[blq]]
+        lista_sub: List[Tuple[str, List[FichaReporte]]] = []
+        for sub in bloques[blq]:
+            fichas_sub = subbloques_fichas[(blq, sub)]
+            for ficha in fichas_sub:
+                correlativo += 1
+                ficha.numero_ficha = f"{correlativo:02d}"
+            lista_sub.append((sub, fichas_sub))
         resultado.append((blq, lista_sub))
     return resultado
 
@@ -869,26 +856,32 @@ def generar_anejo_ficha(
                 agregar_run(p_sub, nombre_subbloque, fuente, tamano_pt, negrita=True)
 
             for ficha in fichas:
-                imagenes_ok: List[ImagenProcesada] = []
-                for ref in ficha.imagenes_ref:
-                    ruta = resolver_ruta_imagen(ref, carpeta_fotos, carpeta_excel)
+                imagen_ok: Optional[ImagenProcesada] = None
+                if not ficha.imagen_ref:
+                    print(
+                        f"[AVISO] Reporte N.º {ficha.numero_ficha}: "
+                        "falta el nombre de la imagen. Se omite la fotografía."
+                    )
+                    contador_faltantes += 1
+                else:
+                    ruta = resolver_ruta_imagen(ficha.imagen_ref, carpeta_fotos, carpeta_excel)
                     if not ruta:
                         print(
-                            f"[AVISO] Ficha N.º {ficha.numero_ficha}: "
-                            f"no se encontró la imagen '{ref}'. Se omite."
+                            f"[AVISO] Reporte N.º {ficha.numero_ficha}: "
+                            f"no se encontró la imagen '{ficha.imagen_ref}'. Se omite."
                         )
                         contador_faltantes += 1
-                        continue
-                    proc = procesar_imagen(ruta, max_px=max_px)
-                    if not proc:
-                        contador_faltantes += 1
-                        continue
-                    imagenes_ok.append(proc)
+                    else:
+                        proc = procesar_imagen(ruta, max_px=max_px)
+                        if not proc:
+                            contador_faltantes += 1
+                        else:
+                            imagen_ok = proc
 
                 _insertar_ficha(
                     doc=doc,
                     ficha=ficha,
-                    imagenes=imagenes_ok,
+                    imagen=imagen_ok,
                     ancho_cm=ancho_cm,
                     alto_cm=alto_cm,
                     fuente=fuente,
@@ -901,14 +894,14 @@ def generar_anejo_ficha(
 def _insertar_ficha(
     doc: Document,
     ficha: FichaReporte,
-    imagenes: List[ImagenProcesada],
+    imagen: Optional[ImagenProcesada],
     ancho_cm: float,
     alto_cm: float,
     fuente: str,
     tamano_pt: float,
 ) -> None:
-    """Inserta cabecera, cuadrícula de imágenes y tabla técnica para una ficha."""
-    # Cabecera de la ficha
+    """Inserta cabecera, una única fotografía centrada a todo el ancho y tabla técnica."""
+    # Cabecera del reporte
     cabecera_txt = f"REPORTE FOTOGRÁFICO N.º {ficha.numero_ficha}"
     if ficha.titulo_cabecera:
         cabecera_txt += f" | {ficha.titulo_cabecera}"
@@ -927,77 +920,27 @@ def _insertar_ficha(
     p_cab.paragraph_format.keep_with_next = True
     agregar_run(p_cab, cabecera_txt, fuente, tamano_pt, negrita=True)
 
-    # Bloque de imágenes
-    if len(imagenes) == 1:
-        img = imagenes[0]
+    # Fotografía única centrada a todo el ancho disponible de la celda
+    if imagen is not None:
+        max_w_celda = max(1.0, ancho_cm - 0.30)
+        max_h_celda = min(alto_cm * 0.45, 11.5)
         w_cm, h_cm = calcular_dimensiones_cm(
-            img.ancho_px, img.alto_px, ancho_cm * 0.92, min(alto_cm * 0.40, 10.0)
+            imagen.ancho_px, imagen.alto_px, max_w_celda, max_h_celda
         )
         t_img = doc.add_table(rows=1, cols=1)
         aplicar_bordes_tabla(t_img)
         fijar_ancho_tabla_fijo(t_img, [ancho_cm])
         evitar_salto_fila(t_img.rows[0])
         c_img = t_img.rows[0].cells[0]
-        fijar_margenes_celda(c_img, top=100, bottom=100, left=100, right=100)
+        fijar_margenes_celda(c_img, top=80, bottom=80, left=80, right=80)
         c_img.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
         p_img = c_img.paragraphs[0]
         p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
         p_img.paragraph_format.space_before = Pt(0)
         p_img.paragraph_format.space_after = Pt(0)
         p_img.paragraph_format.keep_with_next = True
-        img.buffer_jpeg.seek(0)
-        p_img.add_run().add_picture(img.buffer_jpeg, width=Cm(w_cm), height=Cm(h_cm))
-
-    elif len(imagenes) > 1:
-        num_filas_img = (len(imagenes) + 1) // 2
-        col_w = ancho_cm / 2.0
-        max_w_celda = col_w - 0.5
-        max_h_celda = min(alto_cm * 0.30, 7.8)
-
-        t_img = doc.add_table(rows=num_filas_img, cols=2)
-        aplicar_bordes_tabla(t_img)
-        fijar_ancho_tabla_fijo(t_img, [col_w, col_w])
-
-        for r_idx in range(num_filas_img):
-            fila_tbl = t_img.rows[r_idx]
-            evitar_salto_fila(fila_tbl)
-            idx_izq = r_idx * 2
-            idx_der = idx_izq + 1
-
-            # Si es la última fila y solo queda una imagen, combinar las 2 columnas
-            if idx_der >= len(imagenes):
-                c_merged = fila_tbl.cells[0].merge(fila_tbl.cells[1])
-                img = imagenes[idx_izq]
-                w_cm, h_cm = calcular_dimensiones_cm(
-                    img.ancho_px, img.alto_px, ancho_cm * 0.90, max_h_celda
-                )
-                fijar_margenes_celda(c_merged, top=80, bottom=80, left=80, right=80)
-                c_merged.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-                p_img = c_merged.paragraphs[0]
-                p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                p_img.paragraph_format.space_before = Pt(0)
-                p_img.paragraph_format.space_after = Pt(0)
-                if r_idx == num_filas_img - 1:
-                    p_img.paragraph_format.keep_with_next = True
-                img.buffer_jpeg.seek(0)
-                p_img.add_run().add_picture(img.buffer_jpeg, width=Cm(w_cm), height=Cm(h_cm))
-            else:
-                for col_idx, img_idx in ((0, idx_izq), (1, idx_der)):
-                    img = imagenes[img_idx]
-                    w_cm, h_cm = calcular_dimensiones_cm(
-                        img.ancho_px, img.alto_px, max_w_celda, max_h_celda
-                    )
-                    celda = fila_tbl.cells[col_idx]
-                    fijar_margenes_celda(celda, top=80, bottom=80, left=70, right=70)
-                    celda.vertical_alignment = WD_ALIGN_VERTICAL.CENTER
-                    p_img = celda.paragraphs[0]
-                    p_img.alignment = WD_ALIGN_PARAGRAPH.CENTER
-                    p_img.paragraph_format.space_before = Pt(0)
-                    p_img.paragraph_format.space_after = Pt(0)
-                    if r_idx == num_filas_img - 1:
-                        p_img.paragraph_format.keep_with_next = True
-                    img.buffer_jpeg.seek(0)
-                    p_img.add_run().add_picture(img.buffer_jpeg, width=Cm(w_cm), height=Cm(h_cm))
+        imagen.buffer_jpeg.seek(0)
+        p_img.add_run().add_picture(imagen.buffer_jpeg, width=Cm(w_cm), height=Cm(h_cm))
 
     # Tabla de metadatos (omitiendo campos vacíos)
     campos_ficha = [
