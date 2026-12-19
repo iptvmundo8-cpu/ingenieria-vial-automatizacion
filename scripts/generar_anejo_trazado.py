@@ -47,6 +47,7 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
+from scipy.signal import find_peaks
 from scipy.spatial import cKDTree
 
 
@@ -927,8 +928,9 @@ def generar_docx(
     agregar_parrafo_docx(
         doc,
         f"Se han identificado {len(singulares)} puntos singulares (vértices con codo >= 2°, "
-        f"puntos altos para ventosa y puntos bajos para desagüe). El detalle completo figura en "
-        f"el libro Excel adjunto (hoja 'Puntos Singulares').",
+        f"puntos altos para ventosa y puntos bajos para desagüe con prominencia >= "
+        f"{resumen['prominencia_min_m']:.2f} m y separación >= {resumen['separacion_min_m']:.1f} m). "
+        f"El detalle completo figura en el libro Excel adjunto (hoja 'Puntos Singulares').",
         space_after=8,
     )
 
@@ -946,9 +948,26 @@ def generar_docx(
 
     # 6. Tabla resumen de puntos singulares principales (máx 25 filas principales o todos si <= 30)
     agregar_parrafo_docx(doc, "6. RELACIÓN DE PUNTOS SINGULARES PRINCIPALES", negrita=True, space_after=4)
-    muestra_sing = [s for s in singulares if s.tipo != "Vértice en planta" or "45°" in s.detalle or "90°" in s.detalle or "22°" in s.detalle][:25]
+    muestra_sing = [
+        s
+        for s in singulares
+        if s.tipo != "Vértice en planta"
+        or "Codo 22°30'" in s.detalle
+        or "Codo 45°" in s.detalle
+        or "Codo 90°" in s.detalle
+        or "Pieza especial" in s.detalle
+    ][:25]
     if not muestra_sing:
         muestra_sing = list(singulares)[:20]
+    if len(muestra_sing) < len(singulares):
+        agregar_parrafo_docx(
+            doc,
+            f"Nota: La siguiente tabla muestra un extracto de {len(muestra_sing)} puntos singulares "
+            f"principales de un total de {len(singulares)} identificados (vértices con codos >= 22°30', "
+            f"ventosas y desagües). La relación completa se recoge en la hoja 'Puntos Singulares' "
+            f"del archivo Excel.",
+            space_after=4,
+        )
     t3 = doc.add_table(rows=len(muestra_sing) + 1, cols=5)
     t3.alignment = WD_TABLE_ALIGNMENT.CENTER
     cabs = ["PK", "Cota Terr. (m)", "Cota Ras. (m)", "Tipo", "Detalle"]
@@ -965,6 +984,83 @@ def generar_docx(
     doc.save(ruta_docx)
 
 
+def detectar_extremos_rasante_filtrados(
+    pks_finos: np.ndarray,
+    z_ras_fino: np.ndarray,
+    z_terr_fino: np.ndarray,
+    pks_vertices: np.ndarray,
+    axis_pts: np.ndarray,
+    prominencia_min_m: float = 1.50,
+    separacion_min_m: float = 100.0,
+) -> Tuple[List[PuntoSingular], Dict[str, int]]:
+    """Detecta puntos altos (ventosas) y bajos (desagües) representativos filtrando
+    micro-ondulaciones por prominencia mínima y separación mínima en planta."""
+    # Conteo bruto antes del filtro (cambios de signo de pendiente entre muestras consecutivas)
+    ventosas_bruto = 0
+    desagues_bruto = 0
+    for k in range(1, len(pks_finos) - 1):
+        p_ant = (z_ras_fino[k] - z_ras_fino[k - 1]) / max(1e-6, pks_finos[k] - pks_finos[k - 1])
+        p_sig = (z_ras_fino[k + 1] - z_ras_fino[k]) / max(1e-6, pks_finos[k + 1] - pks_finos[k])
+        if p_ant > 0.001 and p_sig < -0.001:
+            ventosas_bruto += 1
+        elif p_ant < -0.001 and p_sig > 0.001:
+            desagues_bruto += 1
+
+    # Detección por prominencia topográfica con scipy.signal.find_peaks
+    idx_altos, props_altos = find_peaks(z_ras_fino, prominence=prominencia_min_m)
+    idx_bajos, props_bajos = find_peaks(-z_ras_fino, prominence=prominencia_min_m)
+
+    candidatos: List[Tuple[float, int, str, float]] = []
+    for idx, prom in zip(idx_altos, props_altos["prominences"]):
+        candidatos.append((float(prom), int(idx), "Punto alto (Ventosa)", float(prom)))
+    for idx, prom in zip(idx_bajos, props_bajos["prominences"]):
+        candidatos.append((float(prom), int(idx), "Punto bajo (Desagüe)", float(prom)))
+
+    # Ordenar por prominencia descendente y aplicar separación mínima en planta
+    candidatos.sort(key=lambda item: item[0], reverse=True)
+    seleccionados: List[Tuple[int, str, float]] = []
+    pks_sel: List[float] = []
+    for _, idx, tipo, prom in candidatos:
+        pk_cand = float(pks_finos[idx])
+        if any(abs(pk_cand - pk_prev) < separacion_min_m for pk_prev in pks_sel):
+            continue
+        seleccionados.append((idx, tipo, prom))
+        pks_sel.append(pk_cand)
+
+    resultados: List[PuntoSingular] = []
+    ventosas_filt = 0
+    desagues_filt = 0
+    for idx, tipo, prom in seleccionados:
+        pk_k = float(pks_finos[idx])
+        xk = float(np.interp(pk_k, pks_vertices, axis_pts[:, 0]))
+        yk = float(np.interp(pk_k, pks_vertices, axis_pts[:, 1]))
+        ztk = float(z_terr_fino[idx])
+        zrk = float(z_ras_fino[idx])
+        if tipo == "Punto alto (Ventosa)":
+            ventosas_filt += 1
+        else:
+            desagues_filt += 1
+        resultados.append(
+            PuntoSingular(
+                pk=pk_k,
+                x=xk,
+                y=yk,
+                z_terreno=ztk,
+                z_rasante=zrk,
+                tipo=tipo,
+                detalle=f"Prominencia {prom:.2f} m",
+            )
+        )
+
+    conteos = {
+        "ventosas_bruto": ventosas_bruto,
+        "desagues_bruto": desagues_bruto,
+        "ventosas_filtrado": ventosas_filt,
+        "desagues_filtrado": desagues_filt,
+    }
+    return resultados, conteos
+
+
 def ejecutar_pipeline(
     dxf_path: Path,
     capa_eje: str,
@@ -976,6 +1072,8 @@ def ejecutar_pipeline(
     recubrimiento_min_m: float,
     long_tubo_m: float,
     dir_salidas: Path,
+    prominencia_min_m: float = 1.50,
+    separacion_min_m: float = 100.0,
 ) -> None:
     print(f"Leyendo DXF: {dxf_path}")
     doc_dxf = ezdxf.readfile(str(dxf_path))
@@ -1083,39 +1181,21 @@ def ejecutar_pipeline(
             )
         )
 
-    # Puntos altos (ventosas) y bajos (desagües) en los nodos de rasante
-    for k in range(1, len(pk_nodos_ras) - 1):
-        p_ant = (z_nodos_ras[k] - z_nodos_ras[k - 1]) / max(1e-6, pk_nodos_ras[k] - pk_nodos_ras[k - 1])
-        p_sig = (z_nodos_ras[k + 1] - z_nodos_ras[k]) / max(1e-6, pk_nodos_ras[k + 1] - pk_nodos_ras[k])
-        pk_k = float(pk_nodos_ras[k])
-        xk = float(np.interp(pk_k, pks_vertices, axis_pts[:, 0]))
-        yk = float(np.interp(pk_k, pks_vertices, axis_pts[:, 1]))
-        ztk = float(np.interp(pk_k, pks_finos, z_terr_fino))
-        zrk = float(z_nodos_ras[k])
-        if p_ant > 0.001 and p_sig < -0.001:
-            singulares.append(
-                PuntoSingular(
-                    pk=pk_k,
-                    x=xk,
-                    y=yk,
-                    z_terreno=ztk,
-                    z_rasante=zrk,
-                    tipo="Punto alto (Ventosa)",
-                    detalle=f"Cambio pendiente {p_ant*100:+.2f}% -> {p_sig*100:+.2f}%",
-                )
-            )
-        elif p_ant < -0.001 and p_sig > 0.001:
-            singulares.append(
-                PuntoSingular(
-                    pk=pk_k,
-                    x=xk,
-                    y=yk,
-                    z_terreno=ztk,
-                    z_rasante=zrk,
-                    tipo="Punto bajo (Desagüe)",
-                    detalle=f"Cambio pendiente {p_ant*100:+.2f}% -> {p_sig*100:+.2f}%",
-                )
-            )
+    # Puntos altos (ventosas) y bajos (desagües) filtrados por prominencia y separación
+    extremos_sing, conteos_ext = detectar_extremos_rasante_filtrados(
+        pks_finos=pks_finos,
+        z_ras_fino=z_ras_fino,
+        z_terr_fino=z_terr_fino,
+        pks_vertices=pks_vertices,
+        axis_pts=axis_pts,
+        prominencia_min_m=prominencia_min_m,
+        separacion_min_m=separacion_min_m,
+    )
+    singulares.extend(extremos_sing)
+    print(
+        f"Ventosas: {conteos_ext['ventosas_bruto']} (antes) -> {conteos_ext['ventosas_filtrado']} (despues) | "
+        f"Desagues: {conteos_ext['desagues_bruto']} (antes) -> {conteos_ext['desagues_filtrado']} (despues)"
+    )
 
     singulares.sort(key=lambda s: s.pk)
 
@@ -1173,6 +1253,8 @@ def ejecutar_pipeline(
         "prof_max": float(np.max(prof_arr)),
         "prof_med": float(np.mean(prof_arr)),
         "recub_min": float(np.min(recub_arr)),
+        "prominencia_min_m": prominencia_min_m,
+        "separacion_min_m": separacion_min_m,
     }
 
     ruta_png = dir_salidas / f"perfil_longitudinal_DN{dn_mm}.png"
@@ -1201,6 +1283,8 @@ def main() -> None:
     parser.add_argument("--dn", type=int, default=600, help="Diámetro nominal en mm (por defecto 600).")
     parser.add_argument("--recubrimiento", type=float, default=1.0, help="Recubrimiento mínimo en m.")
     parser.add_argument("--long-tubo", type=float, default=6.0, help="Longitud comercial del tubo en m.")
+    parser.add_argument("--prominencia-min", type=float, default=1.50, help="Prominencia mínima en m para ventosas y desagües.")
+    parser.add_argument("--separacion-min", type=float, default=100.0, help="Separación mínima en m entre ventosas/desagües.")
     parser.add_argument("--salidas", type=Path, default=Path("salidas"), help="Carpeta de salida.")
 
     args = parser.parse_args()
@@ -1215,6 +1299,8 @@ def main() -> None:
         recubrimiento_min_m=args.recubrimiento,
         long_tubo_m=args.long_tubo,
         dir_salidas=args.salidas,
+        prominencia_min_m=args.prominencia_min,
+        separacion_min_m=args.separacion_min,
     )
 
 
