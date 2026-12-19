@@ -20,6 +20,10 @@ ingenieria-vial-automatizacion/
 └── README.md          # Descripción general y guía de inicio
 ```
 
+## Scripts disponibles
+
+- **`scripts/generar_anejo_fotografico.py`**: genera anejos fotográficos en Word (`.docx`) a partir de un índice Excel (`.xlsx`), con soporte para dos modos (`simple` y `ficha`), corrección EXIF, redimensionamiento proporcional, emparejado de fotos verticales consecutivas, tipografía configurable (`Arial 11 pt` negro por defecto) y plantillas Word opcionales. Consulta la guía completa en [`docs/anejo_fotografico.md`](docs/anejo_fotografico.md).
+
 ## Cómo trabajar en este repositorio
 
 1. **Clonar el repositorio** (si aún no lo tienes localmente):
@@ -27,10 +31,11 @@ ingenieria-vial-automatizacion/
    git clone <url-del-repositorio>
    cd ingenieria-vial-automatizacion
    ```
-2. **Preparar el entorno de Python** (opcional, si ejecutas scripts en Python):
+2. **Preparar el entorno de Python e instalar dependencias**:
    ```powershell
    python -m venv .venv
    .\.venv\Scripts\Activate.ps1
+   pip install -r requirements.txt
    ```
 3. **Organizar los archivos según su función**:
    - Agrega tus scripts en `scripts/`.
