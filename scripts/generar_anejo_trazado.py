@@ -32,6 +32,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
 import ezdxf
+from ezdxf.enums import TextEntityAlignment
 import matplotlib
 
 matplotlib.use("Agg")
@@ -54,6 +55,7 @@ from scipy.spatial import cKDTree
 COLOR_NEGRO = RGBColor(0x00, 0x00, 0x00)
 COLOR_FONDO_CABECERA = "E6E6E6"
 COLOR_BORDE = "000000"
+EXAGERACION_V_DXF = 10.0
 
 
 @dataclass
@@ -614,6 +616,270 @@ def generar_perfil_png(
     plt.close(fig)
 
 
+def generar_perfil_dxf(
+    ruta_dxf: Path,
+    pks_finos: np.ndarray,
+    z_terr_fino: np.ndarray,
+    z_ras_fino: np.ndarray,
+    singulares: Sequence[PuntoSingular],
+    diametro_m: float,
+    dn_mm: int,
+    long_2d: float,
+    long_3d: float,
+    escala_h: float = 1.0,
+    exageracion_v: float = EXAGERACION_V_DXF,
+    paso_guitarra_m: float = 500.0,
+) -> None:
+    """Genera un archivo DXF (R2010) del perfil longitudinal con exageración vertical 10x."""
+    doc = ezdxf.new("R2010", setup=True)
+    msp = doc.modelspace()
+
+    # Capas estándar separadas
+    capas_cfg = [
+        ("PERFIL_TERRENO", 34, "Continuous"),
+        ("PERFIL_RASANTE_SOLERA", 5, "Continuous"),
+        ("PERFIL_CLAVE_TUBERIA", 4, "DASHED"),
+        ("PERFIL_REJILLA", 9, "DASHED"),
+        ("PERFIL_GUITARRA", 7, "Continuous"),
+        ("PERFIL_SINGULARES", 1, "Continuous"),
+        ("PERFIL_TEXTOS", 7, "Continuous"),
+    ]
+    for nombre, color, ltype in capas_cfg:
+        if nombre not in doc.layers:
+            doc.layers.add(nombre, color=color, linetype=ltype)
+        else:
+            lyr = doc.layers.get(nombre)
+            lyr.color = color
+            lyr.dxf.linetype = ltype
+
+    # Coordenadas CAD con exageración vertical (10x por defecto -> H=1:1000 / V=1:100)
+    z_min_data = float(np.min(z_ras_fino))
+    z_max_data = float(np.max(z_terr_fino))
+    z_base = math.floor((z_min_data - 5.0) / 20.0) * 20.0
+    z_top = math.ceil((z_max_data + 10.0) / 20.0) * 20.0
+
+    x_total = long_2d * escala_h
+    y_top = (z_top - z_base) * exageracion_v
+
+    def to_xy(pk_arr: np.ndarray, z_arr: np.ndarray) -> List[Tuple[float, float]]:
+        return [(float(p * escala_h), float((z - z_base) * exageracion_v)) for p, z in zip(pk_arr, z_arr)]
+
+    # 1. Rejilla horizontal (cada 20 m de cota) y vertical (cada 500 m)
+    z_grid = np.arange(z_base, z_top + 0.1, 20.0)
+    for zg in z_grid:
+        yg = (zg - z_base) * exageracion_v
+        msp.add_line((0.0, yg), (x_total, yg), dxfattribs={"layer": "PERFIL_REJILLA", "linetype": "DASHED"})
+        msp.add_text(
+            f"{zg:.0f}",
+            height=22.0,
+            dxfattribs={"layer": "PERFIL_TEXTOS"},
+        ).set_placement((-30.0, yg), align=TextEntityAlignment.MIDDLE_RIGHT)
+
+    pks_g = list(np.arange(0.0, long_2d, paso_guitarra_m))
+    if long_2d - pks_g[-1] > 120.0:
+        pks_g.append(float(long_2d))
+    else:
+        pks_g[-1] = float(long_2d)
+
+    for pkg in pks_g:
+        xg = pkg * escala_h
+        msp.add_line((xg, 0.0), (xg, y_top), dxfattribs={"layer": "PERFIL_REJILLA", "linetype": "DASHED"})
+
+    # Marco del perfil
+    msp.add_lwpolyline(
+        [(0.0, 0.0), (x_total, 0.0), (x_total, y_top), (0.0, y_top)],
+        close=True,
+        dxfattribs={"layer": "PERFIL_GUITARRA"},
+    )
+
+    # 2. Polilíneas del perfil (terreno, rasante de solera y clave = solera + DN)
+    msp.add_lwpolyline(
+        to_xy(pks_finos, z_terr_fino),
+        dxfattribs={"layer": "PERFIL_TERRENO"},
+    )
+    msp.add_lwpolyline(
+        to_xy(pks_finos, z_ras_fino),
+        dxfattribs={"layer": "PERFIL_RASANTE_SOLERA"},
+    )
+    msp.add_lwpolyline(
+        to_xy(pks_finos, z_ras_fino + diametro_m),
+        dxfattribs={"layer": "PERFIL_CLAVE_TUBERIA", "linetype": "DASHED"},
+    )
+
+    # 3. Guitarra inferior (5 filas debajo de y=0, alineada con X en cada PK)
+    gap_g = 40.0
+    row_h = 65.0
+    n_rows = 5
+    y_g_top = -gap_g
+    y_g_bot = y_g_top - n_rows * row_h
+    x_izq_etq = -850.0 * escala_h
+
+    for r in range(n_rows + 1):
+        yr = y_g_top - r * row_h
+        msp.add_line((x_izq_etq, yr), (x_total, yr), dxfattribs={"layer": "PERFIL_GUITARRA"})
+    msp.add_line((x_izq_etq, y_g_top), (x_izq_etq, y_g_bot), dxfattribs={"layer": "PERFIL_GUITARRA"})
+    msp.add_line((0.0, y_g_top), (0.0, y_g_bot), dxfattribs={"layer": "PERFIL_GUITARRA"})
+    msp.add_line((x_total, y_g_top), (x_total, y_g_bot), dxfattribs={"layer": "PERFIL_GUITARRA"})
+
+    etiquetas_filas = [
+        "PK",
+        "Cota terreno (m)",
+        "Cota rasante (m)",
+        "Prof. excav. (m)",
+        "Pendiente (%)",
+    ]
+    for idx_f, nombre in enumerate(etiquetas_filas):
+        yc = y_g_top - (idx_f + 0.5) * row_h
+        msp.add_text(
+            nombre,
+            height=20.0,
+            dxfattribs={"layer": "PERFIL_GUITARRA"},
+        ).set_placement((x_izq_etq + 25.0, yc), align=TextEntityAlignment.MIDDLE_LEFT)
+
+    for idx_pk, pk_val in enumerate(pks_g):
+        xg = pk_val * escala_h
+        zt = float(np.interp(pk_val, pks_finos, z_terr_fino))
+        zr = float(np.interp(pk_val, pks_finos, z_ras_fino))
+        prof = zt - zr
+        if idx_pk == 0:
+            pend_txt = "-"
+        else:
+            pk_prev = pks_g[idx_pk - 1]
+            zr_prev = float(np.interp(pk_prev, pks_finos, z_ras_fino))
+            pend = 100.0 * (zr - zr_prev) / max(1e-6, pk_val - pk_prev)
+            pend_txt = f"{pend:+.2f}%"
+
+        if 0 < idx_pk < len(pks_g) - 1:
+            msp.add_line(
+                (xg, y_g_top),
+                (xg, y_g_bot),
+                dxfattribs={"layer": "PERFIL_REJILLA", "linetype": "DASHED"},
+            )
+
+        if idx_pk == 0:
+            align = TextEntityAlignment.MIDDLE_LEFT
+            x_txt = xg + 20.0
+        elif idx_pk == len(pks_g) - 1:
+            align = TextEntityAlignment.MIDDLE_RIGHT
+            x_txt = xg - 20.0
+        else:
+            align = TextEntityAlignment.MIDDLE_CENTER
+            x_txt = xg
+
+        valores = [
+            formatear_pk_corto(pk_val),
+            f"{zt:.2f}",
+            f"{zr:.2f}",
+            f"{prof:.2f}",
+            pend_txt,
+        ]
+        for idx_f, val in enumerate(valores):
+            yc = y_g_top - (idx_f + 0.5) * row_h
+            msp.add_text(
+                val,
+                height=18.0,
+                dxfattribs={"layer": "PERFIL_GUITARRA"},
+            ).set_placement((x_txt, yc), align=align)
+
+    # 4. Puntos singulares filtrados (ventosas, desagües y codos >= 22°30')
+    sing_dxf = [
+        s
+        for s in singulares
+        if s.tipo != "Vértice en planta"
+        or "Codo 22°30'" in s.detalle
+        or "Codo 45°" in s.detalle
+        or "Codo 90°" in s.detalle
+        or "Pieza especial" in s.detalle
+    ]
+    for idx_s, ps in enumerate(sing_dxf):
+        xs = ps.pk * escala_h
+        yr = (ps.z_rasante - z_base) * exageracion_v
+        yt = (ps.z_terreno - z_base) * exageracion_v
+        offset = 55.0 + (idx_s % 3) * 45.0
+        y_mark = yt + offset
+        if ps.tipo == "Punto bajo (Desagüe)":
+            color_s = 3  # verde
+            etq = f"DES {formatear_pk_corto(ps.pk)}"
+        elif ps.tipo == "Punto alto (Ventosa)":
+            color_s = 1  # rojo
+            etq = f"VENT {formatear_pk_corto(ps.pk)}"
+        else:
+            color_s = 1  # rojo para codos principales
+            etq = f"CODO {formatear_pk_corto(ps.pk)}"
+
+        msp.add_line((xs, yr), (xs, y_mark), dxfattribs={"layer": "PERFIL_SINGULARES", "color": color_s})
+        msp.add_text(
+            etq,
+            height=15.0,
+            dxfattribs={"layer": "PERFIL_SINGULARES", "color": color_s, "rotation": 90.0},
+        ).set_placement((xs - 5.0, y_mark + 8.0), align=TextEntityAlignment.BOTTOM_LEFT)
+
+    # 5. Título, eje Y, leyenda y cajetín inferior
+    msp.add_text(
+        f"PERFIL LONGITUDINAL DEL TRAZADO - TUBERIA DN {dn_mm} mm (L2D = {long_2d:.2f} m | L3D = {long_3d:.2f} m)",
+        height=46.0,
+        dxfattribs={"layer": "PERFIL_TEXTOS"},
+    ).set_placement((x_total * 0.5, y_top + 115.0), align=TextEntityAlignment.MIDDLE_CENTER)
+
+    msp.add_text(
+        f"ESCALA H=1:1000 | V=1:100 (Exageracion V: {exageracion_v:g}x)",
+        height=28.0,
+        dxfattribs={"layer": "PERFIL_TEXTOS"},
+    ).set_placement((x_total * 0.5, y_top + 55.0), align=TextEntityAlignment.MIDDLE_CENTER)
+
+    msp.add_text(
+        "Cota (m)",
+        height=26.0,
+        dxfattribs={"layer": "PERFIL_TEXTOS", "rotation": 90.0},
+    ).set_placement((-180.0, y_top * 0.5), align=TextEntityAlignment.MIDDLE_CENTER)
+
+    # Leyenda superior izquierda
+    ley_x = 100.0
+    ley_y0 = y_top - 45.0
+    items_ley = [
+        ("Cota terreno natural", "PERFIL_TERRENO", 34, "Continuous"),
+        (f"Cota rasante solera DN {dn_mm}", "PERFIL_RASANTE_SOLERA", 5, "Continuous"),
+        (f"Cota clave tuberia DN {dn_mm}", "PERFIL_CLAVE_TUBERIA", 4, "DASHED"),
+        ("Ventosas / Codos principales", "PERFIL_SINGULARES", 1, "Continuous"),
+        ("Desagues", "PERFIL_SINGULARES", 3, "Continuous"),
+    ]
+    for k, (lbl, lyr, col, lt) in enumerate(items_ley):
+        yk = ley_y0 - k * 38.0
+        msp.add_line((ley_x, yk), (ley_x + 130.0, yk), dxfattribs={"layer": lyr, "color": col, "linetype": lt})
+        msp.add_text(lbl, height=18.0, dxfattribs={"layer": "PERFIL_TEXTOS"}).set_placement(
+            (ley_x + 150.0, yk), align=TextEntityAlignment.MIDDLE_LEFT
+        )
+
+    # Cajetín inferior
+    y_caj_top = y_g_bot - 50.0
+    y_caj_bot = y_caj_top - 110.0
+    msp.add_lwpolyline(
+        [(x_izq_etq, y_caj_top), (x_total, y_caj_top), (x_total, y_caj_bot), (x_izq_etq, y_caj_bot)],
+        close=True,
+        dxfattribs={"layer": "PERFIL_GUITARRA"},
+    )
+    x_caj_mid = x_total * 0.55
+    msp.add_line((x_caj_mid, y_caj_top), (x_caj_mid, y_caj_bot), dxfattribs={"layer": "PERFIL_GUITARRA"})
+    msp.add_text(
+        f"PLANO: PERFIL LONGITUDINAL DE CONDUCCION DN {dn_mm} mm",
+        height=24.0,
+        dxfattribs={"layer": "PERFIL_TEXTOS"},
+    ).set_placement((x_izq_etq + 40.0, y_caj_top - 35.0), align=TextEntityAlignment.MIDDLE_LEFT)
+    msp.add_text(
+        f"LONGITUD 2D: {long_2d:.2f} m  |  LONGITUD 3D: {long_3d:.2f} m",
+        height=20.0,
+        dxfattribs={"layer": "PERFIL_TEXTOS"},
+    ).set_placement((x_izq_etq + 40.0, y_caj_top - 78.0), align=TextEntityAlignment.MIDDLE_LEFT)
+    msp.add_text(
+        f"ESCALA H=1:1000 | V=1:100 (Exageracion V: {exageracion_v:g}x)",
+        height=22.0,
+        dxfattribs={"layer": "PERFIL_TEXTOS"},
+    ).set_placement(((x_caj_mid + x_total) * 0.5, (y_caj_top + y_caj_bot) * 0.5), align=TextEntityAlignment.MIDDLE_CENTER)
+
+    ruta_dxf.parent.mkdir(parents=True, exist_ok=True)
+    doc.saveas(ruta_dxf)
+
+
 def generar_excel(
     ruta_xlsx: Path,
     resumen: Dict[str, object],
@@ -1074,6 +1340,7 @@ def ejecutar_pipeline(
     dir_salidas: Path,
     prominencia_min_m: float = 1.50,
     separacion_min_m: float = 100.0,
+    solo_dxf: bool = False,
 ) -> None:
     print(f"Leyendo DXF: {dxf_path}")
     doc_dxf = ezdxf.readfile(str(dxf_path))
@@ -1258,18 +1525,35 @@ def ejecutar_pipeline(
     }
 
     ruta_png = dir_salidas / f"perfil_longitudinal_DN{dn_mm}.png"
+    ruta_dxf_perfil = dir_salidas / f"perfil_longitudinal_DN{dn_mm}.dxf"
     ruta_xlsx = dir_salidas / f"resumen_trazado_DN{dn_mm}.xlsx"
     ruta_docx = dir_salidas / f"anejo_trazado_DN{dn_mm}.docx"
 
-    generar_perfil_png(
-        ruta_png, pks_finos, z_terr_fino, z_ras_fino, diametro_m, dn_mm, long_2d_total, long_3d_total
+    if not solo_dxf:
+        generar_perfil_png(
+            ruta_png, pks_finos, z_terr_fino, z_ras_fino, diametro_m, dn_mm, long_2d_total, long_3d_total
+        )
+    generar_perfil_dxf(
+        ruta_dxf_perfil,
+        pks_finos,
+        z_terr_fino,
+        z_ras_fino,
+        singulares,
+        diametro_m,
+        dn_mm,
+        long_2d_total,
+        long_3d_total,
     )
-    generar_excel(ruta_xlsx, resumen, vertices, estaciones, singulares, conteo_codos)
-    generar_docx(ruta_docx, ruta_png, resumen, vertices, singulares, conteo_codos)
+    if not solo_dxf:
+        generar_excel(ruta_xlsx, resumen, vertices, estaciones, singulares, conteo_codos)
+        generar_docx(ruta_docx, ruta_png, resumen, vertices, singulares, conteo_codos)
 
-    print(f"Generado: {ruta_png}")
-    print(f"Generado: {ruta_xlsx}")
-    print(f"Generado: {ruta_docx}")
+    if not solo_dxf:
+        print(f"Generado: {ruta_png}")
+    print(f"Generado: {ruta_dxf_perfil}")
+    if not solo_dxf:
+        print(f"Generado: {ruta_xlsx}")
+        print(f"Generado: {ruta_docx}")
 
 
 def main() -> None:
@@ -1286,6 +1570,7 @@ def main() -> None:
     parser.add_argument("--prominencia-min", type=float, default=1.50, help="Prominencia mínima en m para ventosas y desagües.")
     parser.add_argument("--separacion-min", type=float, default=100.0, help="Separación mínima en m entre ventosas/desagües.")
     parser.add_argument("--salidas", type=Path, default=Path("salidas"), help="Carpeta de salida.")
+    parser.add_argument("--solo-dxf", action="store_true", help="Regenera únicamente el DXF del perfil longitudinal.")
 
     args = parser.parse_args()
     ejecutar_pipeline(
@@ -1301,6 +1586,7 @@ def main() -> None:
         dir_salidas=args.salidas,
         prominencia_min_m=args.prominencia_min,
         separacion_min_m=args.separacion_min,
+        solo_dxf=args.solo_dxf,
     )
 
 
