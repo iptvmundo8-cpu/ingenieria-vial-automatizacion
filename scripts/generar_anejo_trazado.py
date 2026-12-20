@@ -1092,6 +1092,16 @@ def agregar_parrafo_docx(doc: Document, texto: str, negrita: bool = False, size_
     return p
 
 
+def _extraer_prominencia(detalle: str) -> float:
+    """Extrae el valor numérico de prominencia desde el texto de detalle."""
+    for token in detalle.replace(",", ".").split():
+        try:
+            return float(token)
+        except ValueError:
+            continue
+    return 0.0
+
+
 def generar_docx(
     ruta_docx: Path,
     ruta_png: Path,
@@ -1099,6 +1109,7 @@ def generar_docx(
     vertices: Sequence[VerticeEje],
     singulares: Sequence[PuntoSingular],
     conteo_codos: Counter,
+    estaciones: Sequence[EstacionPerfil] = (),
 ) -> None:
     """Genera el anejo en Word (.docx) con tipografía Arial 11 pt negro #000000."""
     doc = Document()
@@ -1246,6 +1257,90 @@ def generar_docx(
         aplicar_estilo_celda_docx(t3.cell(r_idx, 3), ps.tipo)
         aplicar_estilo_celda_docx(t3.cell(r_idx, 4), ps.detalle)
 
+    agregar_parrafo_docx(doc, "", space_after=6)
+
+    # 7. Observaciones técnicas sobre pendientes y aparatos de purga y vaciado
+    agregar_parrafo_docx(
+        doc,
+        "7. OBSERVACIONES TÉCNICAS SOBRE PENDIENTES Y APARATOS DE PURGA Y VACIADO",
+        negrita=True,
+        space_after=4,
+    )
+
+    est_con_pend = list(estaciones[1:]) if len(estaciones) > 1 else list(estaciones)
+    est_pend12 = [e for e in est_con_pend if abs(e.pendiente_pct) >= 12.0]
+    est_pend15 = [e for e in est_con_pend if abs(e.pendiente_pct) >= 15.0]
+    if est_con_pend:
+        e_max_pos = max(est_con_pend, key=lambda e: e.pendiente_pct)
+        e_max_neg = min(est_con_pend, key=lambda e: e.pendiente_pct)
+        max_pos_txt = f"+{e_max_pos.pendiente_pct:.2f} % (PK {formatear_pk(e_max_pos.pk)})"
+        max_neg_txt = f"{e_max_neg.pendiente_pct:.2f} % (PK {formatear_pk(e_max_neg.pk)})"
+        max_salto = 0.0
+        pk_salto = 0.0
+        for idx_s in range(1, len(est_con_pend)):
+            salto = abs(est_con_pend[idx_s].pendiente_pct - est_con_pend[idx_s - 1].pendiente_pct)
+            if salto > max_salto:
+                max_salto = salto
+                pk_salto = est_con_pend[idx_s].pk
+        salto_txt = (
+            f" Asimismo, el mayor cambio brusco de pendiente entre estaciones consecutivas alcanza "
+            f"{max_salto:.2f} puntos porcentuales en el entorno del PK {formatear_pk(pk_salto)}."
+            if max_salto >= 10.0
+            else ""
+        )
+    else:
+        max_pos_txt = "N/D"
+        max_neg_txt = "N/D"
+        salto_txt = ""
+
+    texto_pend = (
+        f"• Tramos de pendiente pronunciada: sobre las {len(est_con_pend)} estaciones del muestreo cada 25 m, "
+        f"se registran {len(est_pend12)} puntos con pendiente |i| >= 12 % (de los cuales {len(est_pend15)} "
+        f"alcanzan o superan el 15 %). La pendiente máxima positiva es de {max_pos_txt} y la máxima negativa "
+        f"de {max_neg_txt}.{salto_txt} En los subtramos con pendiente >= 15 % se recomienda valorar la ejecución "
+        f"de trabas o macizos de anclaje de hormigón, el empleo de uniones acerrojadas (según el material "
+        f"definitivo de la tubería) y medidas de control de escorrentía en zanja."
+    )
+    agregar_parrafo_docx(doc, texto_pend, space_after=6)
+
+    ventosas = sorted(
+        [s for s in singulares if s.tipo == "Punto alto (Ventosa)"],
+        key=lambda s: _extraer_prominencia(s.detalle),
+        reverse=True,
+    )
+    desagues = sorted(
+        [s for s in singulares if s.tipo == "Punto bajo (Desagüe)"],
+        key=lambda s: _extraer_prominencia(s.detalle),
+        reverse=True,
+    )
+
+    def _resumir_top(lista: Sequence[PuntoSingular], n: int = 2) -> str:
+        if not lista:
+            return "ninguno"
+        partes = []
+        for s in lista[:n]:
+            prom = _extraer_prominencia(s.detalle)
+            partes.append(f"PK {formatear_pk(s.pk)} (cota terreno {s.z_terreno:.2f} m, prominencia {prom:.2f} m)")
+        return "; ".join(partes)
+
+    long_total_2d = float(resumen["long_2d_m"])
+    vent_extremos = [s for s in ventosas if s.pk < 50.0 or (long_total_2d - s.pk) < 50.0]
+    nota_extremos = (
+        f" En particular, las ventosas próximas a los extremos del trazado "
+        f"({', '.join('PK ' + formatear_pk(s.pk) for s in vent_extremos)}, a menos de 50 m del inicio o final) "
+        if vent_extremos
+        else " Las ventosas próximas a los extremos del trazado (a menos de 50 m del inicio o del final) "
+    )
+
+    texto_aparatos = (
+        f"• Aparatos de purga (ventosas) y vaciado (desagües): tras el filtrado por prominencia y separación "
+        f"mínima, se disponen {len(ventosas)} puntos altos (ventosa) y {len(desagues)} puntos bajos (desagüe). "
+        f"Destacan por su mayor prominencia en ventosas: {_resumir_top(ventosas)}; y en desagües: "
+        f"{_resumir_top(desagues)}.{nota_extremos}deberán coordinarse con las arquetas de conexión o nudos "
+        f"previstos durante el replanteo en obra."
+    )
+    agregar_parrafo_docx(doc, texto_aparatos, space_after=8)
+
     ruta_docx.parent.mkdir(parents=True, exist_ok=True)
     doc.save(ruta_docx)
 
@@ -1341,6 +1436,7 @@ def ejecutar_pipeline(
     prominencia_min_m: float = 1.50,
     separacion_min_m: float = 100.0,
     solo_dxf: bool = False,
+    solo_docx: bool = False,
 ) -> None:
     print(f"Leyendo DXF: {dxf_path}")
     doc_dxf = ezdxf.readfile(str(dxf_path))
@@ -1529,30 +1625,34 @@ def ejecutar_pipeline(
     ruta_xlsx = dir_salidas / f"resumen_trazado_DN{dn_mm}.xlsx"
     ruta_docx = dir_salidas / f"anejo_trazado_DN{dn_mm}.docx"
 
-    if not solo_dxf:
+    if not solo_dxf and not solo_docx:
         generar_perfil_png(
             ruta_png, pks_finos, z_terr_fino, z_ras_fino, diametro_m, dn_mm, long_2d_total, long_3d_total
         )
-    generar_perfil_dxf(
-        ruta_dxf_perfil,
-        pks_finos,
-        z_terr_fino,
-        z_ras_fino,
-        singulares,
-        diametro_m,
-        dn_mm,
-        long_2d_total,
-        long_3d_total,
-    )
-    if not solo_dxf:
+    if not solo_docx:
+        generar_perfil_dxf(
+            ruta_dxf_perfil,
+            pks_finos,
+            z_terr_fino,
+            z_ras_fino,
+            singulares,
+            diametro_m,
+            dn_mm,
+            long_2d_total,
+            long_3d_total,
+        )
+    if not solo_dxf and not solo_docx:
         generar_excel(ruta_xlsx, resumen, vertices, estaciones, singulares, conteo_codos)
-        generar_docx(ruta_docx, ruta_png, resumen, vertices, singulares, conteo_codos)
+    if not solo_dxf:
+        generar_docx(ruta_docx, ruta_png, resumen, vertices, singulares, conteo_codos, estaciones)
 
-    if not solo_dxf:
+    if not solo_dxf and not solo_docx:
         print(f"Generado: {ruta_png}")
-    print(f"Generado: {ruta_dxf_perfil}")
-    if not solo_dxf:
+    if not solo_docx:
+        print(f"Generado: {ruta_dxf_perfil}")
+    if not solo_dxf and not solo_docx:
         print(f"Generado: {ruta_xlsx}")
+    if not solo_dxf:
         print(f"Generado: {ruta_docx}")
 
 
@@ -1571,6 +1671,7 @@ def main() -> None:
     parser.add_argument("--separacion-min", type=float, default=100.0, help="Separación mínima en m entre ventosas/desagües.")
     parser.add_argument("--salidas", type=Path, default=Path("salidas"), help="Carpeta de salida.")
     parser.add_argument("--solo-dxf", action="store_true", help="Regenera únicamente el DXF del perfil longitudinal.")
+    parser.add_argument("--solo-docx", action="store_true", help="Regenera únicamente el documento Word.")
 
     args = parser.parse_args()
     ejecutar_pipeline(
@@ -1587,6 +1688,7 @@ def main() -> None:
         prominencia_min_m=args.prominencia_min,
         separacion_min_m=args.separacion_min,
         solo_dxf=args.solo_dxf,
+        solo_docx=args.solo_docx,
     )
 
 
