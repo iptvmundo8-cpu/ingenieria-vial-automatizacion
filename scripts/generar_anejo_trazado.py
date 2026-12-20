@@ -16,8 +16,9 @@ Lee directamente un archivo DXF mediante ``ezdxf``:
         PK 0+000.00 en el extremo o vértice correspondiente (descartando colas
         replegadas previas si las hubiera).
 
-Genera en ``salidas/``:
+Genera en ``salidas/perfil longitudinal/``:
   - perfil_longitudinal_DN{DN}.png (con guitarra inferior)
+  - perfil_longitudinal_DN{DN}.dxf
   - resumen_trazado_DN{DN}.xlsx
   - anejo_trazado_DN{DN}.docx (tipografía Arial 11 pt, color negro #000000)
 """
@@ -26,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -1620,6 +1622,7 @@ def ejecutar_pipeline(
         "separacion_min_m": separacion_min_m,
     }
 
+    os.makedirs(dir_salidas, exist_ok=True)
     ruta_png = dir_salidas / f"perfil_longitudinal_DN{dn_mm}.png"
     ruta_dxf_perfil = dir_salidas / f"perfil_longitudinal_DN{dn_mm}.dxf"
     ruta_xlsx = dir_salidas / f"resumen_trazado_DN{dn_mm}.xlsx"
@@ -1669,7 +1672,7 @@ def main() -> None:
     parser.add_argument("--long-tubo", type=float, default=6.0, help="Longitud comercial del tubo en m.")
     parser.add_argument("--prominencia-min", type=float, default=1.50, help="Prominencia mínima en m para ventosas y desagües.")
     parser.add_argument("--separacion-min", type=float, default=100.0, help="Separación mínima en m entre ventosas/desagües.")
-    parser.add_argument("--salidas", type=Path, default=Path("salidas"), help="Carpeta de salida.")
+    parser.add_argument("--salidas", type=Path, default=Path("salidas") / "perfil longitudinal", help="Carpeta de salida.")
     parser.add_argument("--solo-dxf", action="store_true", help="Regenera únicamente el DXF del perfil longitudinal.")
     parser.add_argument("--solo-docx", action="store_true", help="Regenera únicamente el documento Word.")
 

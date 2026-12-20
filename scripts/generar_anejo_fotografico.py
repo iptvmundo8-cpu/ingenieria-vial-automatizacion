@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import io
+import os
 import re
 import sys
 import unicodedata
@@ -38,6 +39,7 @@ COLOR_NEGRO = RGBColor(0x00, 0x00, 0x00)
 COLOR_FONDO_CABECERA = "E6E6E6"
 COLOR_FONDO_ETIQUETA = "F2F2F2"
 COLOR_BORDE = "000000"
+CARPETA_SALIDAS_DEFECTO = Path("salidas") / "Anejo Fotografico"
 
 
 @dataclass
@@ -1008,9 +1010,12 @@ def construir_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--salida",
-        required=True,
         type=Path,
-        help="Ruta del archivo Word (.docx) de salida.",
+        default=None,
+        help=(
+            "Ruta del archivo Word (.docx) de salida "
+            "(por defecto en salidas/Anejo Fotografico/)."
+        ),
     )
     parser.add_argument(
         "--carpeta-fotos",
@@ -1062,7 +1067,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(argv)
 
     ruta_excel: Path = args.excel
-    ruta_salida: Path = args.salida
+    if args.salida is None:
+        ruta_salida = CARPETA_SALIDAS_DEFECTO / f"anejo_fotografico_{args.modo}.docx"
+    elif args.salida.parent in (Path("."), Path("salidas")):
+        ruta_salida = CARPETA_SALIDAS_DEFECTO / args.salida.name
+    else:
+        ruta_salida = args.salida
     carpeta_excel = ruta_excel.resolve().parent
     carpeta_fotos: Optional[Path] = args.carpeta_fotos.resolve() if args.carpeta_fotos else None
 
@@ -1119,7 +1129,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
         resumen = f"{total_fichas} ficha(s) en {len(bloques_ficha)} bloque(s)"
 
-    ruta_salida.parent.mkdir(parents=True, exist_ok=True)
+    os.makedirs(ruta_salida.parent, exist_ok=True)
     doc.save(str(ruta_salida))
 
     print(f"[OK] Anejo generado correctamente: {ruta_salida}")
