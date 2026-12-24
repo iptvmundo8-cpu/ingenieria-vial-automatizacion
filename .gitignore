@@ -22,6 +22,9 @@ venv/
 salidas/*
 !salidas/.gitkeep
 
+# Archivos de entrada locales (planos DXF, datos privados, etc.)
+entrada/
+
 # Configuración local y secretos
 .env
 *.local
