@@ -362,15 +362,6 @@ def asignar_partida_vertical(
     if cu.startswith(("C05BAF", "C05BBA", "C05BBB")):
         return _buscar_partida(base_presupuesto, cu), ""
 
-    # Opción no reflectante (Base General)
-    if no_reflectante:
-        if forma == "triangular":
-            return _buscar_partida(base_presupuesto, "D29IB0020"), "Señal no reflectante (Base General)."
-        if forma == "circular":
-            return _buscar_partida(base_presupuesto, "D29IB0010"), "Señal no reflectante (Base General)."
-        if forma == "cuadrada":
-            return _buscar_partida(base_presupuesto, "D29IB0030"), "Señal no reflectante (Base General)."
-
     forma_key = (forma or "cuadrada").lower()
     if cu == "R-1":
         forma_key = "triangular"
@@ -378,6 +369,21 @@ def asignar_partida_vertical(
         forma_key = "octogonal"
 
     dim_objetivo = DIMENSION_POR_TIPO_VIA.get(tipo_via, DIMENSION_POR_TIPO_VIA["urbano"]).get(forma_key, 600)
+
+    # Prioridad 1: CIECBC3 General (coincidiendo forma, dimensión y condición reflectante/no reflexiva).
+    # En General solo existen partidas no reflexivas: D29IB0010 (D=600), D29IB0020 (triang. 700), D29IB0030 (cuadr. 600).
+    if no_reflectante:
+        mapa_general_nr = {
+            ("circular", 600): "D29IB0010",
+            ("triangular", 700): "D29IB0020",
+            ("cuadrada", 600): "D29IB0030",
+        }
+        cod_gen = mapa_general_nr.get((forma_key, dim_objetivo))
+        if cod_gen and cod_gen in base_presupuesto:
+            return _buscar_partida(base_presupuesto, cod_gen), "Señal no reflexiva (CIECBC3 General)."
+        nota = "Sin equivalente no reflexivo exacto en CIECBC3 General; asignada desde CIECBC3 Viales."
+
+    # Prioridad 2 (respaldo): CIECBC3 Viales (C05B*)
     ra_key = clase_retro.upper() if clase_retro.upper() in ("RA1", "RA2", "RA3") else "RA2"
 
     tabla_forma = MAPA_VERTICAL_VIALES.get(forma_key, MAPA_VERTICAL_VIALES["cuadrada"])
@@ -387,9 +393,11 @@ def asignar_partida_vertical(
         candidatos = sorted({d for d, _ in tabla_forma.keys()})
         dim_alt = min(candidatos, key=lambda d: abs(d - dim_objetivo))
         cod_pres = tabla_forma.get((dim_alt, ra_key)) or tabla_forma.get((dim_alt, "RA2"))
-        nota = f"Asignada dimensión más próxima disponible en base ({dim_alt} mm)."
+        nota_dim = f"Asignada dimensión más próxima disponible en base ({dim_alt} mm)."
+        nota = f"{nota} {nota_dim}".strip()
     elif forma_key == "octogonal" and tipo_via == "autovia":
-        nota = "La base CIECBC3 incluye octogonal hasta 900 mm (verificar señal R-2 en autovía)."
+        nota_dim = "La base CIECBC3 incluye octogonal hasta 900 mm (verificar señal R-2 en autovía)."
+        nota = f"{nota} {nota_dim}".strip()
 
     return _buscar_partida(base_presupuesto, cod_pres), nota
 
@@ -455,31 +463,34 @@ def asignar_partida_horizontal(
         nota = "Multiplicar por el n.º de letras/dígitos de la inscripción (h=4,00 m)."
         return _buscar_partida(base_presupuesto, cod), nota
 
-    # Paso para peatones (M-4.3): m en Base Viales (C05A0060), m² en Base General (D29IA0140/D29IA0130)
-    if cu == "M-4.3":
-        if no_reflectante:
-            return _buscar_partida(base_presupuesto, "D29IA0130"), "Paso para peatones medido por superficie (m²), no reflectante."
-        if base_horizontal == "general":
-            return _buscar_partida(base_presupuesto, "D29IA0140"), "Paso para peatones medido por superficie (m²), reflectante."
-        return _buscar_partida(base_presupuesto, "C05A0060"), "Partida lineal por banda de 0,50 m (alternativa en General m²: D29IA0140)."
-
-    # Líneas longitudinales/transversales y estacionamiento por anchura
+    # Líneas longitudinales/transversales, paso de peatones y estacionamiento por anchura:
+    # Prioridad 1: CIECBC3 General (D29IA*); respaldo: CIECBC3 Viales (C05A*)
     es_linea = (
         cu.startswith(("M-1.", "M-2.", "M-3."))
-        or cu in {"M-4.1", "M-4.2", "M-7.7", "M-7.8"}
+        or cu in {"M-4.1", "M-4.2", "M-4.3", "M-7.7", "M-7.8"}
         or cu.startswith("M-7.3")
     )
     if es_linea:
         a = round(float(anchura_m), 2) if anchura_m is not None else 0.10
-        mapa_a = (
-            MAPA_LINEAS_GENERAL_NOREFL
-            if no_reflectante
-            else (MAPA_LINEAS_GENERAL_REFL if base_horizontal == "general" else MAPA_LINEAS_VIALES)
-        )
-        anchura_key = min(mapa_a.keys(), key=lambda k: abs(k - a))
-        if abs(anchura_key - a) > 0.01:
+        if no_reflectante:
+            mapa_prim, mapa_resp = MAPA_LINEAS_GENERAL_NOREFL, MAPA_LINEAS_VIALES
+        elif base_horizontal == "viales":
+            mapa_prim, mapa_resp = MAPA_LINEAS_VIALES, MAPA_LINEAS_GENERAL_REFL
+        else:
+            mapa_prim, mapa_resp = MAPA_LINEAS_GENERAL_REFL, MAPA_LINEAS_VIALES
+
+        anchura_key = min(mapa_prim.keys(), key=lambda k: abs(k - a))
+        cod_sel = mapa_prim.get(anchura_key)
+        if not cod_sel or cod_sel not in base_presupuesto:
+            cod_sel = mapa_resp.get(anchura_key, cod_sel)
+            nota = "Sin partida equivalente en base prioritaria; asignada desde base de respaldo."
+        elif abs(anchura_key - a) > 0.01:
             nota = f"Anchura de marca ({_fmt_num_es(a)} m) aproximada a {_fmt_num_es(anchura_key)} m en base CIECBC3."
-        return _buscar_partida(base_presupuesto, mapa_a[anchura_key]), nota
+
+        if cu == "M-4.3":
+            alt_txt = "Alternativa en Viales (m): C05A0060; alternativa por superficie (m²): D29IA0140." if cod_sel.startswith("D29IA") else "Partida lineal por banda de 0,50 m (alternativa en General m: D29IA0120; m²: D29IA0140)."
+            nota = f"{nota} {alt_txt}".strip()
+        return _buscar_partida(base_presupuesto, cod_sel), nota
 
     # Resto de marcas puntuales / superficiales
     cod_def = "D29IA0130" if no_reflectante else "D29IA0140"
@@ -1270,18 +1281,18 @@ def generar_excel_mediciones(
 
     cabs_v = [
         "Código",
+        "Código Presupuesto",
+        "Base de Datos",
+        "Descripción Partida (CIECBC3)",
+        "Cantidad",
+        "Ud. Base",
         "Grupo",
         "Descripción (RD 465/2025)",
         "Forma",
         "Dimensiones 8.1-IC (mm)",
         "Retrorreflexión",
         "Unidad",
-        "Cantidad",
         "Observaciones",
-        "Código Presupuesto",
-        "Base de Datos",
-        "Descripción Partida (CIECBC3)",
-        "Ud. Base",
     ]
     _estilizar_cabecera_tabla(ws_v, 4, cabs_v)
 
@@ -1320,29 +1331,29 @@ def generar_excel_mediciones(
 
         valores = [
             cod,
+            partida["codigo"],
+            partida["base"],
+            partida["descripcion"],
+            cant,
+            partida["unidad"],
             grupo,
             desc,
             forma.capitalize() if isinstance(forma, str) else forma,
             dim,
             "No refl." if no_reflectante else retro["senales_fijas"],
             "ud",
-            cant,
             obs,
-            partida["codigo"],
-            partida["base"],
-            partida["descripcion"],
-            partida["unidad"],
         ]
         fill = FILL_CEBRA if i % 2 == 1 else None
         for col_idx, val in enumerate(valores, start=1):
             c = ws_v.cell(row=fila_v, column=col_idx, value=val)
-            c.font = FONT_BOLD if col_idx in (1, 10) else FONT_NORMAL
+            c.font = FONT_BOLD if col_idx in (1, 2) else FONT_NORMAL
             c.border = BORDE_CELDA
             if fill:
                 c.fill = fill
-            if col_idx in (1, 4, 5, 6, 7, 10, 11, 13):
+            if col_idx in (1, 2, 3, 6, 9, 10, 11, 12):
                 c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-            elif col_idx == 8:
+            elif col_idx == 5:
                 c.alignment = Alignment(horizontal="right", vertical="center")
                 c.number_format = "#,##0"
             else:
@@ -1352,12 +1363,12 @@ def generar_excel_mediciones(
 
     ult_fila_v = fila_v - 1
     ws_v.cell(row=fila_v, column=1, value="TOTAL").font = FONT_BOLD
-    ws_v.cell(row=fila_v, column=7, value="ud").font = FONT_BOLD
-    ws_v.cell(row=fila_v, column=7).alignment = Alignment(horizontal="center", vertical="center")
-    c_sum = ws_v.cell(row=fila_v, column=8, value=f"=SUM(H5:H{ult_fila_v})" if ult_fila_v >= 5 else 0)
+    c_sum = ws_v.cell(row=fila_v, column=5, value=f"=SUM(E5:E{ult_fila_v})" if ult_fila_v >= 5 else 0)
     c_sum.font = FONT_BOLD
     c_sum.number_format = "#,##0"
     c_sum.alignment = Alignment(horizontal="right", vertical="center")
+    ws_v.cell(row=fila_v, column=6, value="ud").font = FONT_BOLD
+    ws_v.cell(row=fila_v, column=6).alignment = Alignment(horizontal="center", vertical="center")
     for col_idx in range(1, 14):
         cell = ws_v.cell(row=fila_v, column=col_idx)
         cell.fill = FILL_TOTAL
@@ -1365,7 +1376,7 @@ def generar_excel_mediciones(
 
     ws_v.auto_filter.ref = f"A4:M{max(4, ult_fila_v)}"
     ws_v.freeze_panes = "A5"
-    _ajustar_anchos_columnas(ws_v, {1: 11, 2: 16, 3: 44, 4: 13, 5: 22, 6: 14, 7: 8, 8: 10, 9: 30, 10: 15, 11: 16, 12: 40, 13: 9})
+    _ajustar_anchos_columnas(ws_v, {1: 11, 2: 15, 3: 16, 4: 40, 5: 10, 6: 9, 7: 16, 8: 44, 9: 13, 10: 22, 11: 14, 12: 8, 13: 30})
 
     # ------------------------------------------------------------------
     # PESTAÑA 2: Señalización Horizontal
@@ -1384,20 +1395,20 @@ def generar_excel_mediciones(
 
     cabs_h = [
         "Código",
+        "Código Presupuesto",
+        "Base de Datos",
+        "Descripción Partida (CIECBC3)",
+        "Cantidad Presupuesto",
+        "Ud. Base",
         "Grupo",
         "Descripción (8.2-IC 2020)",
         "Anchura / Geometría",
         "Unidad",
-        "Superficie unitaria 8.2-IC (m²)",
         "Cantidad / Longitud DXF",
         "Factor Ud. Base",
-        "Cantidad Presupuesto",
+        "Superficie unitaria 8.2-IC (m²)",
         "Superficie total estimada (m²)",
         "Observaciones",
-        "Código Presupuesto",
-        "Base de Datos",
-        "Descripción Partida (CIECBC3)",
-        "Ud. Base",
     ]
     _estilizar_cabecera_tabla(ws_h, 4, cabs_h)
 
@@ -1442,12 +1453,9 @@ def generar_excel_mediciones(
             cod, anchura, base_presupuesto, base_horizontal=base_horizontal, no_reflectante=no_reflectante
         )
 
-        # Coherencia explícita de unidad en M-4.3 (Paso para peatones)
-        if cod == "M-4.3":
-            if partida["codigo"] == "C05A0060":
-                unidad = "m"
-            elif partida["codigo"] in {"D29IA0140", "D29IA0130"}:
-                unidad = "m²"
+        # Coherencia de la columna Unidad con Ud. Base
+        if cod == "M-4.3" and partida.get("unidad") in ("m", "m²", "m2"):
+            unidad = "m²" if partida["unidad"] == "m2" else partida["unidad"]
 
         factor_ud = _factor_ud_base(cod) if partida["codigo"] in {"D29IA0220", "D29IA0240", "D29IA0210", "D29IA0230"} else 1
 
@@ -1463,70 +1471,70 @@ def generar_excel_mediciones(
                 capas_txt = ", ".join(geom["capas"])
                 if unidad in ("m2", "m²") and geom.get("area_m2", 0) > 0:
                     cant_val: Any = geom["area_m2"]
-                    formula_sup = f"=IF(ISNUMBER(G{fila_h}),G{fila_h},0)"
+                    formula_sup = f"=IF(ISNUMBER(K{fila_h}),K{fila_h},0)"
                     obs_parts.append(f"Área medida en capa(s): {capas_txt} ({cant_etiq} etiq.).")
                 else:
                     cant_val = geom["longitud_m"]
                     if anchura:
                         factor_sup = round(anchura * prop, 4)
-                        formula_sup = f"=IF(ISNUMBER(G{fila_h}),G{fila_h}*{factor_sup},0)"
+                        formula_sup = f"=IF(ISNUMBER(K{fila_h}),K{fila_h}*{factor_sup},0)"
                     else:
-                        formula_sup = f"=IF(AND(ISNUMBER(F{fila_h}),ISNUMBER(G{fila_h})),G{fila_h}*F{fila_h},0)"
+                        formula_sup = f"=IF(AND(ISNUMBER(M{fila_h}),ISNUMBER(K{fila_h})),K{fila_h}*M{fila_h},0)"
                     obs_parts.append(f"Longitud medida en capa(s): {capas_txt} ({cant_etiq} etiq.).")
                 cant_pres_num = float(cant_val) * factor_ud
             else:
                 pendiente_cad = True
                 cant_val = None  # Celda vacía para no sumar etiquetas como m o m²
-                formula_sup = f"=IF(AND(ISNUMBER(F{fila_h}),ISNUMBER(G{fila_h})),G{fila_h}*F{fila_h},0)"
+                formula_sup = f"=IF(AND(ISNUMBER(M{fila_h}),ISNUMBER(K{fila_h})),K{fila_h}*M{fila_h},0)"
                 pendientes_cad.append((cod, cant_etiq, f"Sin capa geométrica dedicada para {cod} (unidad: {unidad})."))
                 obs_parts.append(f"PENDIENTE medir en CAD ({cant_etiq} etiquetas detectadas en DXF, sin capa dedicada).")
                 cant_pres_num = 0.0
         else:
             cant_val = cant_etiq
-            formula_sup = f"=IF(AND(ISNUMBER(F{fila_h}),ISNUMBER(G{fila_h})),G{fila_h}*F{fila_h},0)"
+            formula_sup = f"=IF(AND(ISNUMBER(M{fila_h}),ISNUMBER(K{fila_h})),K{fila_h}*M{fila_h},0)"
             if sup_unit is None:
                 obs_parts.append("Superficie variable según inscripción/dígitos (verificar en plano).")
             cant_pres_num = float(cant_val) * factor_ud
 
-        formula_cant_pres = f"=IF(ISNUMBER(G{fila_h}),G{fila_h}*H{fila_h},0)"
+        formula_cant_pres = f"=IF(ISNUMBER(K{fila_h}),K{fila_h}*L{fila_h},0)"
         _registrar_partida(partida, cant_pres_num)
 
         valores = [
             cod,
+            partida["codigo"],
+            partida["base"],
+            partida["descripcion"],
+            formula_cant_pres,
+            partida["unidad"],
             grupo,
             desc,
             geom_str,
             unidad,
-            sup_unit if sup_unit is not None else "Variable",
             cant_val,
             factor_ud,
-            formula_cant_pres,
+            sup_unit if sup_unit is not None else "Variable",
             formula_sup,
             " ".join(obs_parts).strip(),
-            partida["codigo"],
-            partida["base"],
-            partida["descripcion"],
-            partida["unidad"],
         ]
         fill = FILL_AVISO if pendiente_cad else (FILL_CEBRA if i % 2 == 1 else None)
         for col_idx, val in enumerate(valores, start=1):
             c = ws_h.cell(row=fila_h, column=col_idx, value=val)
-            c.font = FONT_BOLD if col_idx in (1, 12) else FONT_NORMAL
+            c.font = FONT_BOLD if col_idx in (1, 2) else FONT_NORMAL
             c.border = BORDE_CELDA
-            if pendiente_cad and col_idx == 7:
+            if pendiente_cad and col_idx == 11:
                 c.fill = FILL_AVISO
             elif fill:
                 c.fill = fill
-            if col_idx in (1, 5, 8, 12, 13, 15):
+            if col_idx in (1, 2, 3, 6, 10, 12):
                 c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-            elif col_idx == 6:
+            elif col_idx in (5, 11):
+                c.alignment = Alignment(horizontal="right", vertical="center")
+                c.number_format = "#,##0.00" if unidad in ("m", "m2", "m²") else "#,##0"
+            elif col_idx == 13:
                 c.alignment = Alignment(horizontal="right" if isinstance(val, (int, float)) else "center", vertical="center")
                 if isinstance(val, (int, float)):
                     c.number_format = "#,##0.000"
-            elif col_idx in (7, 9):
-                c.alignment = Alignment(horizontal="right", vertical="center")
-                c.number_format = "#,##0.00" if unidad in ("m", "m2", "m²") else "#,##0"
-            elif col_idx == 10:
+            elif col_idx == 14:
                 c.alignment = Alignment(horizontal="right", vertical="center")
                 c.number_format = "#,##0.00"
             else:
@@ -1536,9 +1544,9 @@ def generar_excel_mediciones(
 
     ult_fila_h = fila_h - 1
     ws_h.cell(row=fila_h, column=1, value="TOTAL").font = FONT_BOLD
-    ws_h.cell(row=fila_h, column=5, value="m²").font = FONT_BOLD
-    ws_h.cell(row=fila_h, column=5).alignment = Alignment(horizontal="center", vertical="center")
-    c_sum_h = ws_h.cell(row=fila_h, column=10, value=f"=SUM(J5:J{ult_fila_h})" if ult_fila_h >= 5 else 0)
+    ws_h.cell(row=fila_h, column=10, value="m²").font = FONT_BOLD
+    ws_h.cell(row=fila_h, column=10).alignment = Alignment(horizontal="center", vertical="center")
+    c_sum_h = ws_h.cell(row=fila_h, column=14, value=f"=SUM(N5:N{ult_fila_h})" if ult_fila_h >= 5 else 0)
     c_sum_h.font = FONT_BOLD
     c_sum_h.number_format = "#,##0.00"
     c_sum_h.alignment = Alignment(horizontal="right", vertical="center")
@@ -1551,7 +1559,7 @@ def generar_excel_mediciones(
     ws_h.freeze_panes = "A5"
     _ajustar_anchos_columnas(
         ws_h,
-        {1: 11, 2: 17, 3: 42, 4: 25, 5: 8, 6: 15, 7: 15, 8: 12, 9: 15, 10: 16, 11: 38, 12: 15, 13: 16, 14: 42, 15: 9},
+        {1: 11, 2: 15, 3: 16, 4: 42, 5: 15, 6: 9, 7: 17, 8: 42, 9: 25, 10: 8, 11: 15, 12: 12, 13: 15, 14: 16, 15: 38},
     )
 
     # ------------------------------------------------------------------
@@ -1566,12 +1574,13 @@ def generar_excel_mediciones(
         ws_b.cell(row=2, column=1, value=f"Municipio: {municipio} | Base: CIECBC3_2026 Viales").font = FONT_NOTA
 
         cabs_b = [
+            "Código",
             "Código Presupuesto",
             "Base de Datos",
-            "Descripción DXF",
             "Descripción Partida (CIECBC3)",
-            "Unidad",
             "Cantidad",
+            "Ud. Base",
+            "Descripción DXF",
             "Observaciones",
         ]
         _estilizar_cabecera_tabla(ws_b, 4, cabs_b)
@@ -1580,42 +1589,43 @@ def generar_excel_mediciones(
             partida = _buscar_partida(base_presupuesto, b["codigo_pres"])
             _registrar_partida(partida, b["cantidad"])
             vals = [
+                b["codigo_pres"],
                 partida["codigo"],
                 partida["base"],
-                b["descripcion_dxf"],
                 partida["descripcion"],
-                partida["unidad"],
                 b["cantidad"],
+                partida["unidad"],
+                b["descripcion_dxf"],
                 "Detectado en plano DXF.",
             ]
             fill = FILL_CEBRA if i % 2 == 1 else None
             for col_idx, val in enumerate(vals, start=1):
                 c = ws_b.cell(row=fila_b, column=col_idx, value=val)
-                c.font = FONT_BOLD if col_idx == 1 else FONT_NORMAL
+                c.font = FONT_BOLD if col_idx in (1, 2) else FONT_NORMAL
                 c.border = BORDE_CELDA
                 if fill:
                     c.fill = fill
                 c.alignment = Alignment(
-                    horizontal="center" if col_idx in (1, 2, 5) else ("right" if col_idx == 6 else "left"),
+                    horizontal="center" if col_idx in (1, 2, 3, 6) else ("right" if col_idx == 5 else "left"),
                     vertical="center",
                     wrap_text=True,
                 )
-                if col_idx == 6:
+                if col_idx == 5:
                     c.number_format = "#,##0"
             fila_b += 1
         ult_fila_b = fila_b - 1
         ws_b.cell(row=fila_b, column=1, value="TOTAL").font = FONT_BOLD
-        c_sb = ws_b.cell(row=fila_b, column=6, value=f"=SUM(F5:F{ult_fila_b})")
+        c_sb = ws_b.cell(row=fila_b, column=5, value=f"=SUM(E5:E{ult_fila_b})")
         c_sb.font = FONT_BOLD
         c_sb.number_format = "#,##0"
         c_sb.alignment = Alignment(horizontal="right", vertical="center")
-        for col_idx in range(1, 8):
+        for col_idx in range(1, 9):
             cell = ws_b.cell(row=fila_b, column=col_idx)
             cell.fill = FILL_TOTAL
             cell.border = BORDE_TOTAL
-        ws_b.auto_filter.ref = f"A4:G{ult_fila_b}"
+        ws_b.auto_filter.ref = f"A4:H{ult_fila_b}"
         ws_b.freeze_panes = "A5"
-        _ajustar_anchos_columnas(ws_b, {1: 16, 2: 16, 3: 30, 4: 44, 5: 9, 6: 11, 7: 28})
+        _ajustar_anchos_columnas(ws_b, {1: 14, 2: 16, 3: 16, 4: 44, 5: 11, 6: 9, 7: 30, 8: 28})
 
     # ------------------------------------------------------------------
     # PESTAÑA RESUMEN: Resumen Presupuesto (lista para Presto, =SUMIF)
@@ -1638,11 +1648,11 @@ def generar_excel_mediciones(
         meta = resumen_partidas_meta[cod_p]
         partes_sumif = []
         if ult_fila_v >= 5:
-            partes_sumif.append(f"SUMIF('Señalización Vertical'!$J$5:$J${ult_fila_v},A{fila_p},'Señalización Vertical'!$H$5:$H${ult_fila_v})")
+            partes_sumif.append(f"SUMIF('Señalización Vertical'!$B$5:$B${ult_fila_v},A{fila_p},'Señalización Vertical'!$E$5:$E${ult_fila_v})")
         if ult_fila_h >= 5:
-            partes_sumif.append(f"SUMIF('Señalización Horizontal'!$L$5:$L${ult_fila_h},A{fila_p},'Señalización Horizontal'!$I$5:$I${ult_fila_h})")
+            partes_sumif.append(f"SUMIF('Señalización Horizontal'!$B$5:$B${ult_fila_h},A{fila_p},'Señalización Horizontal'!$E$5:$E${ult_fila_h})")
         if ult_fila_b >= 5:
-            partes_sumif.append(f"SUMIF('Balizamiento'!$A$5:$A${ult_fila_b},A{fila_p},'Balizamiento'!$F$5:$F${ult_fila_b})")
+            partes_sumif.append(f"SUMIF('Balizamiento'!$B$5:$B${ult_fila_b},A{fila_p},'Balizamiento'!$E$5:$E${ult_fila_b})")
         formula_sumif = "=" + "+".join(partes_sumif) if partes_sumif else "=0"
 
         vals = [meta["codigo"], meta["base"], meta["descripcion"], meta["unidad"], formula_sumif]
@@ -1773,9 +1783,9 @@ def main() -> int:
     parser.add_argument(
         "--base-horizontal",
         type=str,
-        choices=["viales", "general"],
-        default="viales",
-        help="Base CIECBC3_2026 para marcas lineales (por defecto: viales).",
+        choices=["general", "viales"],
+        default="general",
+        help="Base CIECBC3_2026 prioritaria para marcas lineales (por defecto: general; respaldo: viales).",
     )
     parser.add_argument(
         "--no-reflectante",
