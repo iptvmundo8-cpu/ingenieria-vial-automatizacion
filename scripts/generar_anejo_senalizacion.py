@@ -394,6 +394,18 @@ def asignar_partida_vertical(
     return _buscar_partida(base_presupuesto, cod_pres), nota
 
 
+def _factor_ud_base(codigo_marca: str) -> int:
+    """Factor de unidades de presupuesto por etiqueta (letras/dígitos)."""
+    cu = codigo_marca.upper()
+    if cu in {"M-6.3", "M-6.4"}:  # STOP (4 letras)
+        return 4
+    if cu in {"M-6.6", "M-6.7"}:  # Velocidad máxima (2 dígitos)
+        return 2
+    if cu in {"M-6.1", "M-6.2"}:  # BUS (3 letras)
+        return 3
+    return 1
+
+
 def asignar_partida_horizontal(
     codigo_marca: str,
     anchura_m: Optional[float],
@@ -443,10 +455,18 @@ def asignar_partida_horizontal(
         nota = "Multiplicar por el n.º de letras/dígitos de la inscripción (h=4,00 m)."
         return _buscar_partida(base_presupuesto, cod), nota
 
+    # Paso para peatones (M-4.3): m en Base Viales (C05A0060), m² en Base General (D29IA0140/D29IA0130)
+    if cu == "M-4.3":
+        if no_reflectante:
+            return _buscar_partida(base_presupuesto, "D29IA0130"), "Paso para peatones medido por superficie (m²), no reflectante."
+        if base_horizontal == "general":
+            return _buscar_partida(base_presupuesto, "D29IA0140"), "Paso para peatones medido por superficie (m²), reflectante."
+        return _buscar_partida(base_presupuesto, "C05A0060"), "Partida lineal por banda de 0,50 m (alternativa en General m²: D29IA0140)."
+
     # Líneas longitudinales/transversales y estacionamiento por anchura
     es_linea = (
         cu.startswith(("M-1.", "M-2.", "M-3."))
-        or cu in {"M-4.1", "M-4.2", "M-4.3", "M-7.7", "M-7.8"}
+        or cu in {"M-4.1", "M-4.2", "M-7.7", "M-7.8"}
         or cu.startswith("M-7.3")
     )
     if es_linea:
@@ -459,8 +479,6 @@ def asignar_partida_horizontal(
         anchura_key = min(mapa_a.keys(), key=lambda k: abs(k - a))
         if abs(anchura_key - a) > 0.01:
             nota = f"Anchura de marca ({_fmt_num_es(a)} m) aproximada a {_fmt_num_es(anchura_key)} m en base CIECBC3."
-        elif cu == "M-4.3":
-            nota = "Partida lineal por banda de 0,50 m (alternativa por m²: D29IA0140)."
         return _buscar_partida(base_presupuesto, mapa_a[anchura_key]), nota
 
     # Resto de marcas puntuales / superficiales
@@ -1162,7 +1180,7 @@ AZUL_MARINO = "1B365D"
 AZUL_SUBCAB = "D9E1F2"
 GRIS_CEBRA = "F5F7FA"
 GRIS_TOTAL = "E2E8F0"
-COLOR_AVISO = "FFF2CC"
+COLOR_AVISO = "FFF3CD"
 BORDE_COLOR = "BFBFBF"
 
 FONT_CAB = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
@@ -1372,6 +1390,8 @@ def generar_excel_mediciones(
         "Unidad",
         "Superficie unitaria 8.2-IC (m²)",
         "Cantidad / Longitud DXF",
+        "Factor Ud. Base",
+        "Cantidad Presupuesto",
         "Superficie total estimada (m²)",
         "Observaciones",
         "Código Presupuesto",
@@ -1422,39 +1442,54 @@ def generar_excel_mediciones(
             cod, anchura, base_presupuesto, base_horizontal=base_horizontal, no_reflectante=no_reflectante
         )
 
+        # Coherencia explícita de unidad en M-4.3 (Paso para peatones)
+        if cod == "M-4.3":
+            if partida["codigo"] == "C05A0060":
+                unidad = "m"
+            elif partida["codigo"] in {"D29IA0140", "D29IA0130"}:
+                unidad = "m²"
+
+        factor_ud = _factor_ud_base(cod) if partida["codigo"] in {"D29IA0220", "D29IA0240", "D29IA0210", "D29IA0230"} else 1
+
         obs_parts: List[str] = []
         if info and info.get("notas"):
             obs_parts.append(info["notas"])
         if nota_p:
             obs_parts.append(nota_p)
 
+        pendiente_cad = False
         if es_lineal:
             if geom.get("medida_en_cad"):
                 capas_txt = ", ".join(geom["capas"])
-                if unidad == "m2" and geom.get("area_m2", 0) > 0:
+                if unidad in ("m2", "m²") and geom.get("area_m2", 0) > 0:
                     cant_val: Any = geom["area_m2"]
-                    formula_sup = f"=G{fila_h}"
+                    formula_sup = f"=IF(ISNUMBER(G{fila_h}),G{fila_h},0)"
                     obs_parts.append(f"Área medida en capa(s): {capas_txt} ({cant_etiq} etiq.).")
                 else:
                     cant_val = geom["longitud_m"]
                     if anchura:
-                        factor = round(anchura * prop, 4)
-                        formula_sup = f"=G{fila_h}*{factor}"
+                        factor_sup = round(anchura * prop, 4)
+                        formula_sup = f"=IF(ISNUMBER(G{fila_h}),G{fila_h}*{factor_sup},0)"
                     else:
-                        formula_sup = f"=IF(ISNUMBER(F{fila_h}),G{fila_h}*F{fila_h},0)"
+                        formula_sup = f"=IF(AND(ISNUMBER(F{fila_h}),ISNUMBER(G{fila_h})),G{fila_h}*F{fila_h},0)"
                     obs_parts.append(f"Longitud medida en capa(s): {capas_txt} ({cant_etiq} etiq.).")
+                cant_pres_num = float(cant_val) * factor_ud
             else:
-                cant_val = cant_etiq
-                formula_sup = f"=IF(ISNUMBER(F{fila_h}),G{fila_h}*F{fila_h},0)"
+                pendiente_cad = True
+                cant_val = None  # Celda vacía para no sumar etiquetas como m o m²
+                formula_sup = f"=IF(AND(ISNUMBER(F{fila_h}),ISNUMBER(G{fila_h})),G{fila_h}*F{fila_h},0)"
                 pendientes_cad.append((cod, cant_etiq, f"Sin capa geométrica dedicada para {cod} (unidad: {unidad})."))
                 obs_parts.append(f"PENDIENTE medir en CAD ({cant_etiq} etiquetas detectadas en DXF, sin capa dedicada).")
+                cant_pres_num = 0.0
         else:
             cant_val = cant_etiq
-            formula_sup = f"=IF(ISNUMBER(F{fila_h}),G{fila_h}*F{fila_h},0)"
+            formula_sup = f"=IF(AND(ISNUMBER(F{fila_h}),ISNUMBER(G{fila_h})),G{fila_h}*F{fila_h},0)"
             if sup_unit is None:
                 obs_parts.append("Superficie variable según inscripción/dígitos (verificar en plano).")
+            cant_pres_num = float(cant_val) * factor_ud
 
-        _registrar_partida(partida, float(cant_val))
+        formula_cant_pres = f"=IF(ISNUMBER(G{fila_h}),G{fila_h}*H{fila_h},0)"
+        _registrar_partida(partida, cant_pres_num)
 
         valores = [
             cod,
@@ -1464,6 +1499,8 @@ def generar_excel_mediciones(
             unidad,
             sup_unit if sup_unit is not None else "Variable",
             cant_val,
+            factor_ud,
+            formula_cant_pres,
             formula_sup,
             " ".join(obs_parts).strip(),
             partida["codigo"],
@@ -1471,23 +1508,25 @@ def generar_excel_mediciones(
             partida["descripcion"],
             partida["unidad"],
         ]
-        fill = FILL_AVISO if (es_lineal and not geom.get("medida_en_cad")) else (FILL_CEBRA if i % 2 == 1 else None)
+        fill = FILL_AVISO if pendiente_cad else (FILL_CEBRA if i % 2 == 1 else None)
         for col_idx, val in enumerate(valores, start=1):
             c = ws_h.cell(row=fila_h, column=col_idx, value=val)
-            c.font = FONT_BOLD if col_idx in (1, 10) else FONT_NORMAL
+            c.font = FONT_BOLD if col_idx in (1, 12) else FONT_NORMAL
             c.border = BORDE_CELDA
-            if fill:
+            if pendiente_cad and col_idx == 7:
+                c.fill = FILL_AVISO
+            elif fill:
                 c.fill = fill
-            if col_idx in (1, 5, 10, 11, 13):
+            if col_idx in (1, 5, 8, 12, 13, 15):
                 c.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
             elif col_idx == 6:
                 c.alignment = Alignment(horizontal="right" if isinstance(val, (int, float)) else "center", vertical="center")
                 if isinstance(val, (int, float)):
                     c.number_format = "#,##0.000"
-            elif col_idx == 7:
+            elif col_idx in (7, 9):
                 c.alignment = Alignment(horizontal="right", vertical="center")
-                c.number_format = "#,##0.00" if unidad in ("m", "m2") and geom.get("medida_en_cad") else "#,##0"
-            elif col_idx == 8:
+                c.number_format = "#,##0.00" if unidad in ("m", "m2", "m²") else "#,##0"
+            elif col_idx == 10:
                 c.alignment = Alignment(horizontal="right", vertical="center")
                 c.number_format = "#,##0.00"
             else:
@@ -1499,18 +1538,21 @@ def generar_excel_mediciones(
     ws_h.cell(row=fila_h, column=1, value="TOTAL").font = FONT_BOLD
     ws_h.cell(row=fila_h, column=5, value="m²").font = FONT_BOLD
     ws_h.cell(row=fila_h, column=5).alignment = Alignment(horizontal="center", vertical="center")
-    c_sum_h = ws_h.cell(row=fila_h, column=8, value=f"=SUM(H5:H{ult_fila_h})" if ult_fila_h >= 5 else 0)
+    c_sum_h = ws_h.cell(row=fila_h, column=10, value=f"=SUM(J5:J{ult_fila_h})" if ult_fila_h >= 5 else 0)
     c_sum_h.font = FONT_BOLD
     c_sum_h.number_format = "#,##0.00"
     c_sum_h.alignment = Alignment(horizontal="right", vertical="center")
-    for col_idx in range(1, 14):
+    for col_idx in range(1, 16):
         cell = ws_h.cell(row=fila_h, column=col_idx)
         cell.fill = FILL_TOTAL
         cell.border = BORDE_TOTAL
 
-    ws_h.auto_filter.ref = f"A4:M{max(4, ult_fila_h)}"
+    ws_h.auto_filter.ref = f"A4:O{max(4, ult_fila_h)}"
     ws_h.freeze_panes = "A5"
-    _ajustar_anchos_columnas(ws_h, {1: 11, 2: 17, 3: 42, 4: 25, 5: 8, 6: 15, 7: 15, 8: 16, 9: 36, 10: 15, 11: 16, 12: 42, 13: 9})
+    _ajustar_anchos_columnas(
+        ws_h,
+        {1: 11, 2: 17, 3: 42, 4: 25, 5: 8, 6: 15, 7: 15, 8: 12, 9: 15, 10: 16, 11: 38, 12: 15, 13: 16, 14: 42, 15: 9},
+    )
 
     # ------------------------------------------------------------------
     # PESTAÑA OPCIONAL: Balizamiento (solo si se detecta en el DXF)
@@ -1598,7 +1640,7 @@ def generar_excel_mediciones(
         if ult_fila_v >= 5:
             partes_sumif.append(f"SUMIF('Señalización Vertical'!$J$5:$J${ult_fila_v},A{fila_p},'Señalización Vertical'!$H$5:$H${ult_fila_v})")
         if ult_fila_h >= 5:
-            partes_sumif.append(f"SUMIF('Señalización Horizontal'!$J$5:$J${ult_fila_h},A{fila_p},'Señalización Horizontal'!$G$5:$G${ult_fila_h})")
+            partes_sumif.append(f"SUMIF('Señalización Horizontal'!$L$5:$L${ult_fila_h},A{fila_p},'Señalización Horizontal'!$I$5:$I${ult_fila_h})")
         if ult_fila_b >= 5:
             partes_sumif.append(f"SUMIF('Balizamiento'!$A$5:$A${ult_fila_b},A{fila_p},'Balizamiento'!$F$5:$F${ult_fila_b})")
         formula_sumif = "=" + "+".join(partes_sumif) if partes_sumif else "=0"
