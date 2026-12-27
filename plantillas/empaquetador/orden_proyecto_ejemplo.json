@@ -1,0 +1,70 @@
+{
+  "proyecto": {
+    "titulo_proyecto": "PROYECTO DE REURBANIZACIÓN Y MEJORA DE LA SEGURIDAD VIAL EN AV. PRINCIPAL",
+    "municipio": "Término Municipal de Ejemplo",
+    "clave": "RB17-2026-001",
+    "fecha": "Diciembre 2026",
+    "autor": "RABADÁN 17 — Ingeniería y Urbanismo",
+    "asunto": "Documento Técnico de Proyecto",
+    "nombre_archivo_final": "Proyecto_Final_Consolidado.pdf",
+    "logo_estudio": "plantillas/empaquetador/logo_estudio.png",
+    "escudo_municipal": ""
+  },
+  "opciones": {
+    "carpeta_entrada": "entrada/cierre_proyecto",
+    "carpeta_salida": "salidas/Proyecto_Final",
+    "fuente_estandar": "Arial",
+    "tamano_fuente_pt": 11,
+    "interlineado": 1.15,
+    "insertar_indice_general": true,
+    "posicion_foliado": "inferior_derecha",
+    "marca_agua_borrador": false,
+    "texto_marca_agua": "BORRADOR",
+    "generar_reducido": true,
+    "dpi_reducido": 150,
+    "calidad_jpeg_reducido": 75,
+    "dividir_por_mb": 0
+  },
+  "documentos": [
+    {
+      "archivo": "00_Portada_General.pdf",
+      "titulo_marcador": "Portada General",
+      "tipo": "PORTADA",
+      "etiqueta_portadilla": "",
+      "insertar_portadilla": false,
+      "unificar_word": false,
+      "unificar_cabecera_pie": false,
+      "excluir_foliado": true
+    },
+    {
+      "archivo": "01_Memoria_Descriptiva.docx",
+      "titulo_marcador": "Documento Nº 1. Memoria",
+      "tipo": "DOCUMENTO",
+      "etiqueta_portadilla": "DOCUMENTO Nº 1",
+      "insertar_portadilla": true,
+      "unificar_word": true,
+      "unificar_cabecera_pie": true,
+      "excluir_foliado": false
+    },
+    {
+      "archivo": "02_Anejo_01_Trazado.docx",
+      "titulo_marcador": "Anejo Nº 1. Trazado y Geometría",
+      "tipo": "ANEJO",
+      "etiqueta_portadilla": "ANEJO Nº 1",
+      "insertar_portadilla": true,
+      "unificar_word": true,
+      "unificar_cabecera_pie": true,
+      "excluir_foliado": false
+    },
+    {
+      "archivo": "03_Documento_2_Planos.pdf",
+      "titulo_marcador": "Documento Nº 2. Planos",
+      "tipo": "PLANOS",
+      "etiqueta_portadilla": "DOCUMENTO Nº 2",
+      "insertar_portadilla": true,
+      "unificar_word": false,
+      "unificar_cabecera_pie": false,
+      "excluir_foliado": true
+    }
+  ]
+}
