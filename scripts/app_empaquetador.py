@@ -11,6 +11,7 @@ import argparse
 import json
 import os
 import sys
+import tempfile
 import threading
 import uuid
 import webbrowser
@@ -26,6 +27,11 @@ REPO_ROOT = SCRIPTS_DIR.parent
 if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
+from comparar_revisiones import (  # noqa: E402
+    DEFAULT_SALIDA as DEFAULT_SALIDA_COMP,
+    comparar_archivos,
+    listar_hojas_excel,
+)
 from empaquetar_proyecto import (  # noqa: E402
     construir_config_desde_carpeta,
     empaquetar_proyecto,
@@ -44,9 +50,92 @@ JOBS_LOCK = threading.Lock()
 def index():
     return render_template(
         "empaquetador.html",
+        active_tab="empaquetador",
         default_entrada=DEFAULT_ENTRADA,
         default_salida=DEFAULT_SALIDA,
     )
+
+
+@app.get("/comparador")
+def comparador():
+    return render_template(
+        "comparador.html",
+        active_tab="comparador",
+        default_salida_comp=DEFAULT_SALIDA_COMP,
+    )
+
+
+def _clean_upload_name(filename: str, fallback: str) -> str:
+    clean = Path(filename).name
+    if not clean or clean in (".", ".."):
+        clean = secure_filename(filename) or fallback
+    return clean
+
+
+@app.post("/api/comparador/sheets")
+def api_comparador_sheets():
+    f = request.files.get("file")
+    if not f or not f.filename:
+        return jsonify({"sheets": []})
+    ext = Path(f.filename).suffix.lower()
+    if ext not in (".xlsx", ".xlsm"):
+        return jsonify({"sheets": []})
+    try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            dst = Path(tmpdir) / _clean_upload_name(f.filename, "libro.xlsx")
+            f.save(str(dst))
+            sheets = listar_hojas_excel(dst)
+        return jsonify({"sheets": sheets})
+    except Exception as exc:
+        return jsonify({"sheets": [], "error": str(exc)}), 400
+
+
+@app.post("/api/comparador/run")
+def api_comparador_run():
+    f1 = request.files.get("v1")
+    f2 = request.files.get("v2")
+    if not f1 or not f1.filename or not f2 or not f2.filename:
+        return jsonify({"error": "Debes seleccionar tanto el Archivo v1 (Base) como el Archivo v2 (Revisión)."}), 400
+
+    tipo = (request.form.get("tipo") or "auto").strip().lower()
+    hoja = (request.form.get("hoja") or "").strip() or None
+    tol_raw = (request.form.get("tolerancia") or "").strip()
+    tolerancia = None
+    if tol_raw:
+        try:
+            tolerancia = float(tol_raw.replace(",", "."))
+        except ValueError:
+            return jsonify({"error": f"Tolerancia numérica inválida: '{tol_raw}'"}), 400
+
+    salida_str = (request.form.get("carpeta_salida") or DEFAULT_SALIDA_COMP).strip()
+    salida_dir = Path(salida_str)
+    if not salida_dir.is_absolute():
+        salida_dir = REPO_ROOT / salida_dir
+
+    try:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp_root = Path(tmpdir)
+            d1 = tmp_root / "v1"
+            d2 = tmp_root / "v2"
+            d1.mkdir()
+            d2.mkdir()
+            p1 = d1 / _clean_upload_name(f1.filename, "v1")
+            p2 = d2 / _clean_upload_name(f2.filename, "v2")
+            f1.save(str(p1))
+            f2.save(str(p2))
+
+            resultado = comparar_archivos(
+                v1=p1,
+                v2=p2,
+                tipo=tipo,
+                hoja=hoja,
+                tolerancia=tolerancia,
+                carpeta_salida=salida_dir,
+            )
+            resultado["carpeta_salida"] = str(salida_dir.resolve())
+        return jsonify(resultado)
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 400
 
 
 @app.post("/api/pick_folder")

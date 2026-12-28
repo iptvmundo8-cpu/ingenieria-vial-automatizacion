@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Comparador de Revisiones v1 vs. v2 — RABADÁN 17</title>
+  <style>
+    :root {
+      --navy: #0f3a60;
+      --navy-dark: #09253e;
+      --header-blue: #1B365D;
+      --gold: #c9942a;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --border: #cbd5e1;
+      --text: #1e293b;
+      --muted: #64748b;
+      --add-bg: #D1E7DD;
+      --add-tx: #0F5132;
+      --del-bg: #F8D7DA;
+      --del-tx: #842029;
+      --mod-bg: #FFF3CD;
+      --mod-tx: #664D03;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+    header {
+      background: linear-gradient(135deg, var(--navy-dark), var(--navy));
+      color: #fff;
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 4px solid var(--gold);
+    }
+    header h1 { margin: 0; font-size: 18px; letter-spacing: 0.3px; }
+    header small { color: #cbd5e1; font-size: 12px; }
+    .nav-tabs {
+      background: var(--navy-dark);
+      padding: 0 24px;
+      display: flex;
+      gap: 4px;
+      border-bottom: 1px solid rgba(255,255,255,0.12);
+    }
+    .nav-tab {
+      color: #cbd5e1;
+      text-decoration: none;
+      padding: 10px 18px;
+      font-size: 13px;
+      font-weight: 600;
+      border-bottom: 3px solid transparent;
+      transition: color 0.15s, border-color 0.15s, background 0.15s;
+    }
+    .nav-tab:hover { color: #fff; background: rgba(255,255,255,0.06); }
+    .nav-tab.active { color: #fff; border-bottom-color: var(--gold); background: rgba(255,255,255,0.08); }
+    .wrap {
+      padding: 18px 24px;
+      max-width: 1560px;
+      margin: 0 auto;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+      margin-bottom: 16px;
+    }
+    .card h2 {
+      margin: 0 0 12px 0;
+      font-size: 15px;
+      color: var(--navy);
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    .drop-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 820px) {
+      .drop-grid { grid-template-columns: 1fr; }
+    }
+    .dropzone {
+      border: 2px dashed #94a3b8;
+      border-radius: 10px;
+      padding: 20px 16px;
+      text-align: center;
+      background: #f8fafc;
+      color: var(--muted);
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+    }
+    .dropzone.dragover {
+      border-color: var(--navy);
+      background: #eff6ff;
+      color: var(--navy);
+    }
+    .dropzone.loaded {
+      border-style: solid;
+      border-color: var(--navy);
+      background: #f0f6fc;
+      color: var(--text);
+    }
+    .dropzone strong.dz-title {
+      display: block;
+      font-size: 14px;
+      color: var(--navy);
+      margin-bottom: 4px;
+    }
+    .file-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 8px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--header-blue);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+    }
+    .fmt-badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 4px;
+      background: var(--gold);
+      color: #fff;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+    }
+    .opts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+      align-items: end;
+    }
+    label.field {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: #334155;
+    }
+    label.field span { display: block; margin-bottom: 4px; }
+    input[type="text"], input[type="number"], select {
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 13px;
+      background: #fff;
+    }
+    .btn {
+      border: none;
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      transition: opacity 0.15s;
+    }
+    .btn:hover { opacity: 0.9; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: var(--navy); color: #fff; }
+    .btn-gold { background: var(--gold); color: #fff; }
+    .btn-secondary { background: #e2e8f0; color: #1e293b; }
+    .btn-outline { background: #fff; color: var(--navy); border: 1px solid var(--navy); }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .kpi {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-left: 5px solid var(--navy);
+      border-radius: 8px;
+      padding: 12px 14px;
+    }
+    .kpi.kpi-add { border-left-color: #198754; background: #f3fbf7; }
+    .kpi.kpi-del { border-left-color: #dc3545; background: #fef5f6; }
+    .kpi.kpi-mod { border-left-color: #d97706; background: #fffcf0; }
+    .kpi.kpi-econ { border-left-color: var(--gold); background: #fdfaf3; }
+    .kpi-label { font-size: 11px; text-transform: uppercase; letter-spacing: 0.4px; color: var(--muted); font-weight: 700; }
+    .kpi-value { font-size: 22px; font-weight: 700; color: #0f172a; margin-top: 2px; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 12px;
+    }
+    .filter-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .chip {
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      border-radius: 999px;
+      padding: 5px 12px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .chip.active {
+      background: var(--navy);
+      color: #fff;
+      border-color: var(--navy);
+    }
+    .search-box { width: 260px; max-width: 100%; }
+    .table-wrap {
+      overflow-x: auto;
+      max-height: 540px;
+      overflow-y: auto;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12.5px;
+    }
+    thead th {
+      position: sticky;
+      top: 0;
+      z-index: 2;
+      background: var(--header-blue);
+      color: #fff;
+      text-align: left;
+      padding: 9px 8px;
+      font-weight: 600;
+      white-space: nowrap;
+      border-bottom: 2px solid var(--navy-dark);
+    }
+    tbody td {
+      padding: 7px 8px;
+      border-bottom: 1px solid #e2e8f0;
+      vertical-align: top;
+    }
+    tr.row-ANADIDO { background: var(--add-bg); color: var(--add-tx); }
+    tr.row-ELIMINADO { background: var(--del-bg); color: var(--del-tx); }
+    tr.row-MODIFICADO { background: var(--mod-bg); color: var(--mod-tx); }
+    tr.row-SIN { background: #fff; color: #334155; }
+    .num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+    .center { text-align: center; }
+    .badge {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10.5px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .badge-ANADIDO { background: #198754; color: #fff; }
+    .badge-ELIMINADO { background: #dc3545; color: #fff; }
+    .badge-MODIFICADO { background: #d97706; color: #fff; }
+    .badge-SIN { background: #e2e8f0; color: #475569; }
+    .error-banner {
+      display: none;
+      background: var(--del-bg);
+      color: var(--del-tx);
+      border: 1px solid #f5c2c7;
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      font-weight: 600;
+    }
+    .actions-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--navy-dark);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.2);
+      display: none;
+      z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>COMPARADOR DE REVISIONES (v1 vs. v2)</h1>
+      <small>Análisis automático de diferencias en presupuestos Excel (.xlsx), FIEBDC-3 (.bc3) y planos CAD (.dxf)</small>
+    </div>
+    <div>
+      <span id="detected-format" class="fmt-badge" style="display:none;">AUTO</span>
+    </div>
+  </header>
+  <nav class="nav-tabs" aria-label="Navegación principal">
+    <a href="/" class="nav-tab {{ 'active' if active_tab == 'empaquetador' else '' }}">Empaquetador</a>
+    <a href="/comparador" class="nav-tab {{ 'active' if active_tab == 'comparador' or not active_tab else '' }}">Comparador v1 vs. v2</a>
+  </nav>
+
+  <div class="wrap">
+    <div id="error-banner" class="error-banner"></div>
+
+    <div class="card">
+      <h2>
+        <span>1. Selección de Archivos a Comparar</span>
+        <span style="font-size:12px; font-weight:normal; color:var(--muted);">Formatos admitidos: .xlsx, .bc3, .dxf</span>
+      </h2>
+
+      <div class="drop-grid">
+        <div id="dz-v1" class="dropzone" onclick="document.getElementById('input-v1').click()">
+          <strong class="dz-title">Archivo v1 (Base)</strong>
+          <span>Arrastra aquí el archivo original o haz clic para seleccionarlo</span>
+          <div id="info-v1"></div>
+          <input type="file" id="input-v1" accept=".xlsx,.xlsm,.bc3,.dxf" style="display:none">
+        </div>
+
+        <div id="dz-v2" class="dropzone" onclick="document.getElementById('input-v2').click()">
+          <strong class="dz-title">Archivo v2 (Revisión)</strong>
+          <span>Arrastra aquí el archivo revisado o haz clic para seleccionarlo</span>
+          <div id="info-v2"></div>
+          <input type="file" id="input-v2" accept=".xlsx,.xlsm,.bc3,.dxf" style="display:none">
+        </div>
+      </div>
+
+      <div class="opts-grid">
+        <label class="field"><span>Formato</span>
+          <select id="opt-tipo" onchange="ajustarToleranciaPorTipo()">
+            <option value="auto" selected>Auto-detectar por extensión</option>
+            <option value="xlsx">Excel (.xlsx)</option>
+            <option value="bc3">BC3 FIEBDC-3 (.bc3)</option>
+            <option value="dxf">CAD DXF (.dxf)</option>
+          </select>
+        </label>
+
+        <label class="field" id="wrap-hoja" style="display:none;"><span>Hoja Excel (opcional)</span>
+          <select id="opt-hoja">
+            <option value="">Automático (hoja principal / coincidentes)</option>
+          </select>
+        </label>
+
+        <label class="field"><span>Tolerancia numérica</span>
+          <input type="number" id="opt-tolerancia" value="0.001" step="0.001" min="0">
+        </label>
+
+        <label class="field"><span>Carpeta de salida</span>
+          <input type="text" id="opt-salida" value="{{ default_salida_comp }}">
+        </label>
+
+        <div style="display:flex; gap:8px;">
+          <button class="btn btn-primary" id="btn-comparar" onclick="lanzarComparativa()" style="width:100%; justify-content:center;">
+            Comparar Revisiones
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <div id="results-area" style="display:none;">
+      <div class="kpi-grid" id="kpi-grid"></div>
+
+      <div class="card">
+        <h2>
+          <span id="table-title">2. Resultado de la Comparativa</span>
+          <div class="actions-bar">
+            <a class="btn btn-gold btn-sm" id="btn-dl-xlsx" href="#" target="_blank">Descargar Excel</a>
+            <a class="btn btn-outline btn-sm" id="btn-dl-txt" href="#" target="_blank">Descargar TXT</a>
+            <button class="btn btn-secondary btn-sm" onclick="copiarResumen()">Copiar resumen para correo</button>
+            <button class="btn btn-secondary btn-sm" onclick="abrirCarpetaSalida()">Abrir carpeta de salida</button>
+          </div>
+        </h2>
+
+        <div class="filter-bar">
+          <div class="filter-group" id="estado-filters">
+            <button class="chip" data-estado="TODOS" onclick="setFiltroEstado('TODOS')">Todos</button>
+            <button class="chip active" data-estado="CAMBIOS" onclick="setFiltroEstado('CAMBIOS')">Solo cambios</button>
+            <button class="chip" data-estado="AÑADIDO" onclick="setFiltroEstado('AÑADIDO')">Añadidos</button>
+            <button class="chip" data-estado="ELIMINADO" onclick="setFiltroEstado('ELIMINADO')">Eliminados</button>
+            <button class="chip" data-estado="MODIFICADO" onclick="setFiltroEstado('MODIFICADO')">Modificados</button>
+          </div>
+
+          <div class="filter-group" id="cat-filters" style="display:none;">
+            <button class="chip active" data-cat="TODAS" onclick="setFiltroCat('TODAS')">Todas</button>
+            <button class="chip" data-cat="Capa" onclick="setFiltroCat('Capa')">Capas</button>
+            <button class="chip" data-cat="Bloque" onclick="setFiltroCat('Bloque')">Bloques</button>
+            <button class="chip" data-cat="Texto" onclick="setFiltroCat('Texto')">Textos</button>
+          </div>
+
+          <input type="text" id="search-input" class="search-box" placeholder="Buscar por código, capa o texto..." oninput="renderTabla()">
+        </div>
+
+        <div id="row-counter" style="font-size:12px; color:var(--muted); margin-bottom:6px;"></div>
+
+        <div class="table-wrap">
+          <table>
+            <thead id="tabla-head"></thead>
+            <tbody id="tabla-body"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card" id="capitulos-card" style="display:none;">
+        <h2><span>3. Resumen por Capítulos (BC3)</span></h2>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th class="center">Estado</th>
+                <th>Código</th>
+                <th>Descripción</th>
+                <th class="num">Importe v1</th>
+                <th class="num">Importe v2</th>
+                <th class="num">Δ Importe</th>
+                <th class="num">% Variación</th>
+              </tr>
+            </thead>
+            <tbody id="capitulos-body"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    let fileV1 = null;
+    let fileV2 = null;
+    let lastResult = null;
+    let filtroEstado = "CAMBIOS";
+    let filtroCat = "TODAS";
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.style.display = "block";
+      setTimeout(() => { t.style.display = "none"; }, 2600);
+    }
+
+    function showError(msg) {
+      const el = document.getElementById("error-banner");
+      if (!msg) { el.style.display = "none"; el.textContent = ""; return; }
+      el.textContent = msg;
+      el.style.display = "block";
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function fmtEur(val) {
+      if (val === null || val === undefined || isNaN(val)) return "-";
+      return Number(val).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " €";
+    }
+
+    function fmtNum(val, dec = 3) {
+      if (val === null || val === undefined || isNaN(val)) return "-";
+      return Number(val).toLocaleString("es-ES", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+    }
+
+    function fmtPct(val) {
+      if (val === null || val === undefined || isNaN(val)) return "-";
+      const sign = val > 0 ? "+" : "";
+      return sign + (val * 100).toLocaleString("es-ES", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " %";
+    }
+
+    function fmtBytes(bytes) {
+      if (bytes < 1024) return bytes + " B";
+      if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + " KB";
+      return (bytes / (1024 * 1024)).toFixed(2) + " MB";
+    }
+
+    function estadoClase(estado) {
+      if (estado === "AÑADIDO") return "ANADIDO";
+      if (estado === "ELIMINADO") return "ELIMINADO";
+      if (estado === "MODIFICADO") return "MODIFICADO";
+      return "SIN";
+    }
+
+    function detectarExt(file) {
+      if (!file) return "";
+      const parts = file.name.toLowerCase().split(".");
+      return parts.length > 1 ? parts.pop() : "";
+    }
+
+    function actualizarBadgeFormato() {
+      const ext = detectarExt(fileV1) || detectarExt(fileV2);
+      const badge = document.getElementById("detected-format");
+      const wrapHoja = document.getElementById("wrap-hoja");
+      if (ext) {
+        badge.textContent = "." + ext;
+        badge.style.display = "inline-block";
+      } else {
+        badge.style.display = "none";
+      }
+      if (ext === "dxf") {
+        document.getElementById("opt-tolerancia").value = "0.01";
+        wrapHoja.style.display = "none";
+      } else if (ext === "xlsx" || ext === "xlsm") {
+        document.getElementById("opt-tolerancia").value = "0.001";
+        wrapHoja.style.display = "block";
+      } else if (ext === "bc3") {
+        document.getElementById("opt-tolerancia").value = "0.001";
+        wrapHoja.style.display = "none";
+      }
+    }
+
+    function ajustarToleranciaPorTipo() {
+      const tipo = document.getElementById("opt-tipo").value;
+      const wrapHoja = document.getElementById("wrap-hoja");
+      if (tipo === "dxf") {
+        document.getElementById("opt-tolerancia").value = "0.01";
+        wrapHoja.style.display = "none";
+      } else if (tipo === "xlsx") {
+        document.getElementById("opt-tolerancia").value = "0.001";
+        wrapHoja.style.display = "block";
+      } else if (tipo === "bc3") {
+        document.getElementById("opt-tolerancia").value = "0.001";
+        wrapHoja.style.display = "none";
+      }
+    }
+
+    async function cargarHojasSiExcel(file) {
+      const ext = detectarExt(file);
+      if (ext !== "xlsx" && ext !== "xlsm") return;
+      const fd = new FormData();
+      fd.append("file", file);
+      try {
+        const res = await fetch("/api/comparador/sheets", { method: "POST", body: fd });
+        const data = await res.json();
+        const sel = document.getElementById("opt-hoja");
+        const current = sel.value;
+        sel.innerHTML = `<option value="">Automático (hoja principal / coincidentes)</option>`;
+        (data.sheets || []).forEach(s => {
+          const opt = document.createElement("option");
+          opt.value = s;
+          opt.textContent = s;
+          if (s === current) opt.selected = true;
+          sel.appendChild(opt);
+        });
+      } catch (_) {}
+    }
+
+    function setupDropzone(dzId, inputId, infoId, slot) {
+      const dz = document.getElementById(dzId);
+      const inp = document.getElementById(inputId);
+      const info = document.getElementById(infoId);
+
+      function assignFile(file) {
+        if (!file) return;
+        if (slot === 1) fileV1 = file;
+        else fileV2 = file;
+        dz.classList.add("loaded");
+        const ext = detectarExt(file) || "?";
+        info.innerHTML = `<span class="file-pill"><span class="fmt-badge">${escapeHtml(ext)}</span>${escapeHtml(file.name)} · ${fmtBytes(file.size)}</span>`;
+        actualizarBadgeFormato();
+        cargarHojasSiExcel(file);
+        showError("");
+      }
+
+      dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
+      dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+      dz.addEventListener("drop", (e) => {
+        e.preventDefault();
+        dz.classList.remove("dragover");
+        if (e.dataTransfer.files && e.dataTransfer.files[0]) assignFile(e.dataTransfer.files[0]);
+      });
+      inp.addEventListener("change", () => {
+        if (inp.files && inp.files[0]) assignFile(inp.files[0]);
+      });
+    }
+
+    setupDropzone("dz-v1", "input-v1", "info-v1", 1);
+    setupDropzone("dz-v2", "input-v2", "info-v2", 2);
+
+    async function lanzarComparativa() {
+      showError("");
+      if (!fileV1 || !fileV2) {
+        showError("Selecciona ambos archivos (v1 Base y v2 Revisión) antes de comparar.");
+        return;
+      }
+      const btn = document.getElementById("btn-comparar");
+      btn.disabled = true;
+      btn.textContent = "Comparando...";
+
+      const fd = new FormData();
+      fd.append("v1", fileV1);
+      fd.append("v2", fileV2);
+      fd.append("tipo", document.getElementById("opt-tipo").value);
+      fd.append("hoja", document.getElementById("opt-hoja").value);
+      fd.append("tolerancia", document.getElementById("opt-tolerancia").value);
+      fd.append("carpeta_salida", document.getElementById("opt-salida").value.trim());
+
+      try {
+        const res = await fetch("/api/comparador/run", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) {
+          showError(data.error || "Error ejecutando la comparativa.");
+          return;
+        }
+        lastResult = data;
+        mostrarResultados(data);
+      } catch (err) {
+        showError("Error de red al comparar: " + err.message);
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Comparar Revisiones";
+      }
+    }
+
+    function mostrarResultados(data) {
+      document.getElementById("results-area").style.display = "block";
+      const r = data.resumen || {};
+      const kpiGrid = document.getElementById("kpi-grid");
+      let html = `
+        <div class="kpi kpi-add">
+          <div class="kpi-label">Añadidos</div>
+          <div class="kpi-value">${r.anadidos ?? 0}</div>
+          <div class="kpi-sub">Solo en v2</div>
+        </div>
+        <div class="kpi kpi-del">
+          <div class="kpi-label">Eliminados</div>
+          <div class="kpi-value">${r.eliminados ?? 0}</div>
+          <div class="kpi-sub">Solo en v1</div>
+        </div>
+        <div class="kpi kpi-mod">
+          <div class="kpi-label">Modificados</div>
+          <div class="kpi-value">${r.modificados ?? 0}</div>
+          <div class="kpi-sub">De ${r.total_registros ?? 0} registros</div>
+        </div>
+      `;
+
+      if (r.tiene_importes) {
+        const difColor = r.dif_pem > 0 ? "#842029" : (r.dif_pem < 0 ? "#0F5132" : "#0f172a");
+        html += `
+          <div class="kpi kpi-econ">
+            <div class="kpi-label">Variación PEM (€ / %)</div>
+            <div class="kpi-value" style="color:${difColor}; font-size:19px;">${r.dif_pem >= 0 ? "+" : ""}${fmtEur(r.dif_pem)}</div>
+            <div class="kpi-sub">${fmtEur(r.pem_v1)} → ${fmtEur(r.pem_v2)} (${fmtPct(r.pct_pem)})</div>
+          </div>
+        `;
+      } else if (data.tipo === "dxf") {
+        html += `
+          <div class="kpi kpi-econ">
+            <div class="kpi-label">Δ Longitud / Δ Área</div>
+            <div class="kpi-value" style="font-size:18px;">${r.dif_longitud_total >= 0 ? "+" : ""}${fmtNum(r.dif_longitud_total, 2)} m</div>
+            <div class="kpi-sub">Δ Área: ${r.dif_area_total >= 0 ? "+" : ""}${fmtNum(r.dif_area_total, 2)} m²</div>
+          </div>
+        `;
+      }
+      kpiGrid.innerHTML = html;
+
+      document.getElementById("table-title").textContent =
+        `2. Resultado de la Comparativa (${data.tipo.toUpperCase()}) — ${data.v1_nombre} vs. ${data.v2_nombre}`;
+      document.getElementById("btn-dl-xlsx").href = "/api/download?path=" + encodeURIComponent(data.archivo_excel);
+      document.getElementById("btn-dl-txt").href = "/api/download?path=" + encodeURIComponent(data.archivo_txt);
+
+      const catFilters = document.getElementById("cat-filters");
+      catFilters.style.display = data.tipo === "dxf" ? "flex" : "none";
+      filtroCat = "TODAS";
+      filtroEstado = "CAMBIOS";
+      document.querySelectorAll("#estado-filters .chip").forEach(c => c.classList.toggle("active", c.dataset.estado === "CAMBIOS"));
+      document.querySelectorAll("#cat-filters .chip").forEach(c => c.classList.toggle("active", c.dataset.cat === "TODAS"));
+
+      renderTabla();
+
+      // Resumen de capítulos BC3
+      const capCard = document.getElementById("capitulos-card");
+      if (data.tipo === "bc3" && Array.isArray(data.capitulos) && data.capitulos.length > 0) {
+        capCard.style.display = "block";
+        document.getElementById("capitulos-body").innerHTML = data.capitulos.map(c => {
+          const cls = estadoClase(c.estado);
+          return `<tr class="row-${cls}">
+            <td class="center"><span class="badge badge-${cls}">${escapeHtml(c.estado)}</span></td>
+            <td><strong>${escapeHtml(c.codigo)}</strong></td>
+            <td>${escapeHtml(c.descripcion)}</td>
+            <td class="num">${fmtEur(c.importe_v1)}</td>
+            <td class="num">${fmtEur(c.importe_v2)}</td>
+            <td class="num"><strong>${fmtEur(c.dif_importe)}</strong></td>
+            <td class="num">${fmtPct(c.pct_importe)}</td>
+          </tr>`;
+        }).join("");
+      } else {
+        capCard.style.display = "none";
+      }
+    }
+
+    function setFiltroEstado(est) {
+      filtroEstado = est;
+      document.querySelectorAll("#estado-filters .chip").forEach(c => c.classList.toggle("active", c.dataset.estado === est));
+      renderTabla();
+    }
+
+    function setFiltroCat(cat) {
+      filtroCat = cat;
+      document.querySelectorAll("#cat-filters .chip").forEach(c => c.classList.toggle("active", c.dataset.cat === cat));
+      renderTabla();
+    }
+
+    function renderTabla() {
+      if (!lastResult) return;
+      const q = (document.getElementById("search-input").value || "").trim().toLowerCase();
+      const thead = document.getElementById("tabla-head");
+      const tbody = document.getElementById("tabla-body");
+
+      let rows = (lastResult.filas || []).filter(r => {
+        if (filtroEstado === "CAMBIOS" && r.estado === "SIN CAMBIOS") return false;
+        if (filtroEstado !== "TODOS" && filtroEstado !== "CAMBIOS" && r.estado !== filtroEstado) return false;
+        if (lastResult.tipo === "dxf" && filtroCat !== "TODAS" && r.categoria !== filtroCat) return false;
+        if (q) {
+          const blob = JSON.stringify(r).toLowerCase();
+          if (!blob.includes(q)) return false;
+        }
+        return true;
+      });
+
+      document.getElementById("row-counter").textContent =
+        `Mostrando ${rows.length} de ${(lastResult.filas || []).length} registro(s).`;
+
+      if (lastResult.tipo === "dxf") {
+        thead.innerHTML = `<tr>
+          <th class="center">Estado</th>
+          <th>Categoría</th>
+          <th>Elemento</th>
+          <th>Capa</th>
+          <th>Detalle</th>
+          <th>v1</th>
+          <th>v2</th>
+          <th>Diferencia</th>
+          <th>Cambios</th>
+        </tr>`;
+        tbody.innerHTML = rows.length ? rows.map(r => {
+          const cls = estadoClase(r.estado);
+          return `<tr class="row-${cls}">
+            <td class="center"><span class="badge badge-${cls}">${escapeHtml(r.estado)}</span></td>
+            <td>${escapeHtml(r.categoria)}</td>
+            <td><strong>${escapeHtml(r.codigo)}</strong></td>
+            <td>${escapeHtml(r.capa)}</td>
+            <td>${escapeHtml(r.descripcion)}</td>
+            <td>${escapeHtml(r.valor_v1)}</td>
+            <td>${escapeHtml(r.valor_v2)}</td>
+            <td><strong>${escapeHtml(r.diferencia)}</strong></td>
+            <td>${escapeHtml(r.campos_modificados)}</td>
+          </tr>`;
+        }).join("") : `<tr><td colspan="9" class="center" style="padding:18px; color:var(--muted);">No hay registros para el filtro actual.</td></tr>`;
+      } else {
+        thead.innerHTML = `<tr>
+          <th class="center">Estado</th>
+          <th>Código</th>
+          <th>Descripción (v2 / v1)</th>
+          <th class="center">Ud</th>
+          <th class="num">Cant. v1</th>
+          <th class="num">Cant. v2</th>
+          <th class="num">Precio v1</th>
+          <th class="num">Precio v2</th>
+          <th class="num">Importe v1</th>
+          <th class="num">Importe v2</th>
+          <th class="num">Δ Importe</th>
+          <th class="num">% Imp.</th>
+          <th>Cambios</th>
+        </tr>`;
+        tbody.innerHTML = rows.length ? rows.map(r => {
+          const cls = estadoClase(r.estado);
+          const desc = r.descripcion_v2 && r.descripcion_v1 && r.descripcion_v2 !== r.descripcion_v1
+            ? `${escapeHtml(r.descripcion_v2)}<div style="font-size:11px; opacity:0.8;">Antes: ${escapeHtml(r.descripcion_v1)}</div>`
+            : escapeHtml(r.descripcion_v2 || r.descripcion_v1);
+          const ud = r.unidad_v2 && r.unidad_v1 && r.unidad_v2 !== r.unidad_v1
+            ? `${escapeHtml(r.unidad_v1)} → ${escapeHtml(r.unidad_v2)}`
+            : escapeHtml(r.unidad_v2 || r.unidad_v1);
+          const obs = r.observaciones
+            ? `<div style="font-size:11px; color:#475569; margin-top:2px;">${escapeHtml(r.observaciones)}</div>`
+            : "";
+          return `<tr class="row-${cls}">
+            <td class="center"><span class="badge badge-${cls}">${escapeHtml(r.estado)}</span></td>
+            <td><strong>${escapeHtml(r.codigo)}</strong></td>
+            <td>${desc}${obs}</td>
+            <td class="center">${ud}</td>
+            <td class="num">${fmtNum(r.cantidad_v1, 3)}</td>
+            <td class="num">${fmtNum(r.cantidad_v2, 3)}</td>
+            <td class="num">${fmtEur(r.precio_v1)}</td>
+            <td class="num">${fmtEur(r.precio_v2)}</td>
+            <td class="num">${fmtEur(r.importe_v1)}</td>
+            <td class="num">${fmtEur(r.importe_v2)}</td>
+            <td class="num"><strong>${fmtEur(r.dif_importe)}</strong></td>
+            <td class="num">${fmtPct(r.pct_importe)}</td>
+            <td>${escapeHtml(r.campos_modificados)}</td>
+          </tr>`;
+        }).join("") : `<tr><td colspan="13" class="center" style="padding:18px; color:var(--muted);">No hay registros para el filtro actual.</td></tr>`;
+      }
+    }
+
+    async function copiarResumen() {
+      if (!lastResult || !lastResult.texto_resumen) return;
+      try {
+        await navigator.clipboard.writeText(lastResult.texto_resumen);
+        showToast("Resumen copiado al portapapeles.");
+      } catch (_) {
+        const ta = document.createElement("textarea");
+        ta.value = lastResult.texto_resumen;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+        showToast("Resumen copiado al portapapeles.");
+      }
+    }
+
+    async function abrirCarpetaSalida() {
+      const carpeta = (lastResult && lastResult.carpeta_salida) || document.getElementById("opt-salida").value.trim();
+      await fetch("/api/open_folder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: carpeta })
+      });
+    }
+  </script>
+</body>
+</html>
