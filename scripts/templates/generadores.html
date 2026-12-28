@@ -1,0 +1,768 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Generadores de Anejos — RABADÁN 17</title>
+  <style>
+    :root {
+      --navy: #0f3a60;
+      --navy-dark: #09253e;
+      --header-blue: #1B365D;
+      --gold: #c9942a;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --border: #cbd5e1;
+      --text: #1e293b;
+      --muted: #64748b;
+      --ok-bg: #D1E7DD;
+      --ok-tx: #0F5132;
+      --err-bg: #F8D7DA;
+      --err-tx: #842029;
+      --warn-bg: #FFF3CD;
+      --warn-tx: #664D03;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+    header {
+      background: linear-gradient(135deg, var(--navy-dark), var(--navy));
+      color: #fff;
+      padding: 14px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 4px solid var(--gold);
+    }
+    header h1 { margin: 0; font-size: 18px; letter-spacing: 0.3px; }
+    header small { color: #cbd5e1; font-size: 12px; }
+    .nav-tabs {
+      background: var(--navy-dark);
+      padding: 0 24px;
+      display: flex;
+      gap: 4px;
+      border-bottom: 1px solid rgba(255,255,255,0.12);
+    }
+    .nav-tab {
+      color: #cbd5e1;
+      text-decoration: none;
+      padding: 10px 18px;
+      font-size: 13px;
+      font-weight: 600;
+      border-bottom: 3px solid transparent;
+      transition: color 0.15s, border-color 0.15s, background 0.15s;
+    }
+    .nav-tab:hover { color: #fff; background: rgba(255,255,255,0.06); }
+    .nav-tab.active { color: #fff; border-bottom-color: var(--gold); background: rgba(255,255,255,0.08); }
+    .layout {
+      display: grid;
+      grid-template-columns: 310px 1fr;
+      gap: 18px;
+      padding: 18px 24px;
+      max-width: 1580px;
+      margin: 0 auto;
+    }
+    @media (max-width: 980px) {
+      .layout { grid-template-columns: 1fr; }
+    }
+    .sidebar {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .cat-label {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--muted);
+      padding: 8px 4px 2px 4px;
+    }
+    .mod-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-left: 4px solid transparent;
+      border-radius: 8px;
+      padding: 11px 12px;
+      cursor: pointer;
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      transition: border-color 0.15s, background 0.15s, box-shadow 0.15s;
+    }
+    .mod-card:hover {
+      border-color: var(--navy);
+      background: #f8fafc;
+    }
+    .mod-card.active {
+      border-color: var(--header-blue);
+      border-left-color: var(--gold);
+      background: #f0f6fc;
+      box-shadow: 0 2px 6px rgba(15, 58, 96, 0.1);
+    }
+    .mod-icon { font-size: 20px; line-height: 1.2; }
+    .mod-title { font-weight: 700; font-size: 13px; color: var(--header-blue); }
+    .mod-script { font-family: Consolas, monospace; font-size: 11px; color: var(--muted); margin-top: 2px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+      margin-bottom: 16px;
+    }
+    .card h2 {
+      margin: 0 0 12px 0;
+      font-size: 16px;
+      color: var(--header-blue);
+      border-bottom: 1px solid #e2e8f0;
+      padding-bottom: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .mod-desc {
+      margin: 0 0 14px 0;
+      color: #334155;
+      font-size: 13px;
+      line-height: 1.45;
+    }
+    .fields-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px;
+    }
+    .field-full { grid-column: 1 / -1; }
+    label.field {
+      display: block;
+      font-size: 12px;
+      font-weight: 600;
+      color: #334155;
+    }
+    label.field .lbl-text { display: block; margin-bottom: 4px; }
+    .req-star { color: #dc2626; margin-left: 2px; }
+    .field-help { font-size: 11px; font-weight: normal; color: var(--muted); margin-top: 3px; line-height: 1.3; }
+    input[type="text"], input[type="number"], select, textarea {
+      width: 100%;
+      padding: 7px 10px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 13px;
+      font-family: inherit;
+      background: #fff;
+    }
+    textarea { min-height: 68px; resize: vertical; }
+    .check-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 9px 10px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .dropzone {
+      border: 2px dashed #94a3b8;
+      border-radius: 8px;
+      padding: 12px 14px;
+      background: #f8fafc;
+      color: var(--muted);
+      cursor: pointer;
+      transition: border-color 0.2s, background 0.2s;
+      font-size: 12.5px;
+    }
+    .dropzone.dragover {
+      border-color: var(--header-blue);
+      background: #eff6ff;
+      color: var(--header-blue);
+    }
+    .dropzone.loaded {
+      border-style: solid;
+      border-color: var(--header-blue);
+      background: #f0f6fc;
+      color: var(--text);
+    }
+    .file-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-top: 6px;
+      flex-wrap: wrap;
+    }
+    .file-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: var(--header-blue);
+      color: #fff;
+      font-size: 11.5px;
+      font-weight: 600;
+      word-break: break-all;
+    }
+    .btn {
+      border: none;
+      border-radius: 6px;
+      padding: 8px 14px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      text-decoration: none;
+      transition: opacity 0.15s;
+    }
+    .btn:hover { opacity: 0.9; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .btn-primary { background: var(--header-blue); color: #fff; }
+    .btn-gold { background: var(--gold); color: #fff; }
+    .btn-secondary { background: #e2e8f0; color: #1e293b; }
+    .btn-outline { background: #fff; color: var(--header-blue); border: 1px solid var(--header-blue); }
+    .btn-success { background: #198754; color: #fff; }
+    .btn-sm { padding: 5px 10px; font-size: 12px; }
+    .actions-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-top: 16px;
+      padding-top: 12px;
+      border-top: 1px solid #e2e8f0;
+    }
+    .status-pill {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .status-idle { background: #e2e8f0; color: #475569; }
+    .status-run { background: var(--warn-bg); color: var(--warn-tx); }
+    .status-ok { background: var(--ok-bg); color: var(--ok-tx); }
+    .status-err { background: var(--err-bg); color: var(--err-tx); }
+    .progress-bar-indeterminate {
+      height: 4px;
+      width: 100%;
+      background: #e2e8f0;
+      border-radius: 999px;
+      overflow: hidden;
+      margin: 10px 0;
+      display: none;
+    }
+    .progress-bar-indeterminate::after {
+      content: "";
+      display: block;
+      width: 35%;
+      height: 100%;
+      background: linear-gradient(90deg, var(--header-blue), var(--gold));
+      animation: slide 1.1s infinite ease-in-out;
+    }
+    @keyframes slide {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(300%); }
+    }
+    .console {
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: Consolas, "Courier New", monospace;
+      font-size: 12px;
+      padding: 12px;
+      border-radius: 8px;
+      max-height: 290px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      line-height: 1.45;
+    }
+    .console-err { color: #fca5a5; }
+    .files-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+      gap: 12px;
+      margin-top: 12px;
+    }
+    .out-card {
+      border: 1px solid var(--border);
+      border-left: 5px solid var(--header-blue);
+      border-radius: 8px;
+      padding: 12px;
+      background: #f8fafc;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .out-card.ext-docx { border-left-color: #2563eb; }
+    .out-card.ext-xlsx { border-left-color: #16a34a; }
+    .out-card.ext-pdf { border-left-color: #dc2626; }
+    .out-card.ext-png { border-left-color: #9333ea; }
+    .out-card.ext-dxf { border-left-color: var(--gold); }
+    .out-name { font-weight: 700; font-size: 13px; color: #0f172a; word-break: break-word; }
+    .out-meta { font-size: 11.5px; color: var(--muted); }
+    .out-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+    .error-banner {
+      display: none;
+      background: var(--err-bg);
+      color: var(--err-tx);
+      border: 1px solid #f5c2c7;
+      border-radius: 8px;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+      font-weight: 600;
+    }
+    .toast {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      background: var(--navy-dark);
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 8px;
+      font-size: 13px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.22);
+      display: none;
+      z-index: 99;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>GENERADORES DE ANEJOS Y CÁLCULOS VIALES</h1>
+      <small>Capa web unificada sobre los scripts de consola de Ingeniería Vial (sin duplicar lógica)</small>
+    </div>
+    <div style="font-size:12px; color:#cbd5e1;">
+      {{ generadores|length }} módulos conectados
+    </div>
+  </header>
+
+  <nav class="nav-tabs" aria-label="Navegación principal">
+    <a href="/generadores" class="nav-tab {{ 'active' if active_tab == 'generadores' or not active_tab else '' }}">Generadores de Anejos</a>
+    <a href="/" class="nav-tab {{ 'active' if active_tab == 'empaquetador' else '' }}">Empaquetador</a>
+    <a href="/comparador" class="nav-tab {{ 'active' if active_tab == 'comparador' else '' }}">Comparador v1 vs. v2</a>
+  </nav>
+
+  <div class="layout">
+    <!-- Menú lateral de módulos -->
+    <aside class="sidebar" id="sidebar"></aside>
+
+    <!-- Panel principal -->
+    <main>
+      <div id="error-banner" class="error-banner"></div>
+
+      <div class="card">
+        <h2>
+          <span id="mod-header">Selecciona un módulo</span>
+          <div style="display:flex; gap:8px; align-items:center;">
+            <span id="mod-script-badge" style="font-family:Consolas,monospace; font-size:12px; color:var(--muted); font-weight:normal;"></span>
+            <button class="btn btn-outline btn-sm" id="btn-ejemplo" style="display:none;" onclick="cargarEjemplo()">Cargar ejemplo de prueba</button>
+          </div>
+        </h2>
+        <p class="mod-desc" id="mod-desc"></p>
+        <div id="form-fields" class="fields-grid"></div>
+
+        <div class="actions-row">
+          <button class="btn btn-primary" id="btn-run" onclick="ejecutarModulo()">Ejecutar y Generar</button>
+          <button class="btn btn-secondary" id="btn-open-out" onclick="abrirCarpetaSalida()">Abrir carpeta de salida</button>
+          <span id="status-pill" class="status-pill status-idle">Listo</span>
+          <span id="run-duration" style="font-size:12px; color:var(--muted);"></span>
+        </div>
+        <div id="progress-indet" class="progress-bar-indeterminate"></div>
+      </div>
+
+      <div class="card">
+        <h2>
+          <span>Archivos generados y consola de salida</span>
+          <span id="out-count" style="font-size:12px; font-weight:normal; color:var(--muted);">0 archivo(s)</span>
+        </h2>
+
+        <div id="files-container" class="files-grid" style="display:none;"></div>
+        <div id="no-files-note" style="font-size:12.5px; color:var(--muted); margin-bottom:10px; display:none;">
+          No se detectaron archivos nuevos o modificados en la carpeta de salida. Revisa los mensajes de la consola inferior.
+        </div>
+
+        <div style="font-size:12px; font-weight:600; color:#334155; margin: 10px 0 6px 0;">Log de ejecución</div>
+        <div id="console-box" class="console">Esperando ejecución...</div>
+      </div>
+    </main>
+  </div>
+
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const MODULOS = {{ generadores | tojson }};
+    let activeMod = MODULOS[0] || null;
+    // Estado persistido por módulo mientras navegas en la pestaña
+    const formValues = {};
+    const fileMeta = {};
+    let lastOutputFolder = "";
+
+    function showToast(msg) {
+      const t = document.getElementById("toast");
+      t.textContent = msg;
+      t.style.display = "block";
+      setTimeout(() => { t.style.display = "none"; }, 3000);
+    }
+
+    function showError(msg) {
+      const el = document.getElementById("error-banner");
+      if (!msg) { el.style.display = "none"; el.textContent = ""; return; }
+      el.textContent = msg;
+      el.style.display = "block";
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+    }
+
+    function fmtBytes(b) {
+      if (!b) return "0 B";
+      if (b < 1024) return b + " B";
+      if (b < 1024 * 1024) return (b / 1024).toFixed(1) + " KB";
+      return (b / (1024 * 1024)).toFixed(2) + " MB";
+    }
+
+    function initState(mod) {
+      if (!formValues[mod.id]) {
+        formValues[mod.id] = {};
+        fileMeta[mod.id] = {};
+        (mod.campos || []).forEach(c => {
+          formValues[mod.id][c.name] = c.default !== undefined ? c.default : (c.type === "checkbox" ? false : "");
+        });
+      }
+    }
+
+    function renderSidebar() {
+      const sb = document.getElementById("sidebar");
+      sb.innerHTML = "";
+      const cats = ["Anejos", "Cálculos", "Documentos", "Mantenimiento"];
+      cats.forEach(cat => {
+        const items = MODULOS.filter(m => m.categoria === cat);
+        if (!items.length) return;
+        const lbl = document.createElement("div");
+        lbl.className = "cat-label";
+        lbl.textContent = cat;
+        sb.appendChild(lbl);
+
+        items.forEach(m => {
+          const card = document.createElement("div");
+          card.className = "mod-card" + (activeMod && activeMod.id === m.id ? " active" : "");
+          card.onclick = () => selectModule(m.id);
+          card.innerHTML = `
+            <div class="mod-icon">${m.icono}</div>
+            <div>
+              <div class="mod-title">${escapeHtml(m.nombre)}</div>
+              <div class="mod-script">${escapeHtml(m.script)}</div>
+            </div>
+          `;
+          sb.appendChild(card);
+        });
+      });
+    }
+
+    function selectModule(modId) {
+      activeMod = MODULOS.find(m => m.id === modId) || MODULOS[0];
+      initState(activeMod);
+      lastOutputFolder = activeMod.carpeta_salida_defecto;
+      showError("");
+      renderSidebar();
+      renderForm();
+    }
+
+    function renderForm() {
+      if (!activeMod) return;
+      document.getElementById("mod-header").textContent = `${activeMod.icono} ${activeMod.nombre}`;
+      document.getElementById("mod-script-badge").textContent = `scripts/${activeMod.script}`;
+      document.getElementById("mod-desc").textContent = activeMod.descripcion;
+
+      const btnEj = document.getElementById("btn-ejemplo");
+      if (activeMod.tiene_ejemplo) {
+        btnEj.style.display = "inline-flex";
+        btnEj.title = activeMod.nota_ejemplo || "";
+      } else {
+        btnEj.style.display = "none";
+      }
+
+      const grid = document.getElementById("form-fields");
+      grid.innerHTML = "";
+      const vals = formValues[activeMod.id];
+      const fmeta = fileMeta[activeMod.id];
+
+      (activeMod.campos || []).forEach(c => {
+        const wrap = document.createElement("div");
+        if (c.type === "file" || c.type === "textarea") wrap.className = "field-full";
+
+        const req = c.required ? `<span class="req-star">*</span>` : "";
+        const help = c.help ? `<div class="field-help">${escapeHtml(c.help)}</div>` : "";
+
+        if (c.type === "file") {
+          const curPath = vals[c.name] || "";
+          const meta = fmeta[c.name];
+          const dzId = `dz-${activeMod.id}-${c.name}`;
+          const inpId = `inp-${activeMod.id}-${c.name}`;
+          wrap.innerHTML = `
+            <div class="field" style="font-size:12px; font-weight:600; color:#334155; margin-bottom:4px;">${escapeHtml(c.label)}${req}</div>
+            <div id="${dzId}" class="dropzone ${curPath ? "loaded" : ""}" onclick="document.getElementById('${inpId}').click()">
+              Arrastra aquí el archivo (${escapeHtml(c.accept || "*")}) o haz clic para subirlo a <code>entrada/web_uploads/${escapeHtml(activeMod.id)}/</code>
+              <input type="file" id="${inpId}" accept="${escapeHtml(c.accept || "")}" style="display:none">
+              ${curPath ? `
+                <div class="file-row" onclick="event.stopPropagation()">
+                  <span class="file-pill">📄 ${escapeHtml(meta ? meta.nombre : curPath)}${meta && meta.size ? " · " + fmtBytes(meta.size) : ""}</span>
+                  <button type="button" class="btn btn-secondary btn-sm" onclick="limpiarArchivo('${c.name}')">Quitar</button>
+                </div>
+              ` : ""}
+            </div>
+            ${help}
+          `;
+          grid.appendChild(wrap);
+          const dz = document.getElementById(dzId);
+          const inp = document.getElementById(inpId);
+          dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
+          dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+          dz.addEventListener("drop", (e) => {
+            e.preventDefault();
+            dz.classList.remove("dragover");
+            if (e.dataTransfer.files && e.dataTransfer.files[0]) subirArchivo(c.name, e.dataTransfer.files[0]);
+          });
+          inp.addEventListener("change", () => {
+            if (inp.files && inp.files[0]) subirArchivo(c.name, inp.files[0]);
+          });
+        } else if (c.type === "select") {
+          const optsHtml = (c.options || []).map(o =>
+            `<option value="${escapeHtml(o.value)}" ${String(vals[c.name]) === String(o.value) ? "selected" : ""}>${escapeHtml(o.label)}</option>`
+          ).join("");
+          wrap.innerHTML = `
+            <label class="field">
+              <span class="lbl-text">${escapeHtml(c.label)}${req}</span>
+              <select onchange="formValues[activeMod.id]['${c.name}']=this.value">${optsHtml}</select>
+              ${help}
+            </label>
+          `;
+          grid.appendChild(wrap);
+        } else if (c.type === "checkbox") {
+          wrap.innerHTML = `
+            <label class="check-row" style="margin-top:16px;">
+              <input type="checkbox" ${vals[c.name] ? "checked" : ""} onchange="formValues[activeMod.id]['${c.name}']=this.checked">
+              <span style="font-size:12.5px; font-weight:600; color:#334155;">${escapeHtml(c.label)}</span>
+            </label>
+            ${help}
+          `;
+          grid.appendChild(wrap);
+        } else if (c.type === "textarea") {
+          wrap.innerHTML = `
+            <label class="field">
+              <span class="lbl-text">${escapeHtml(c.label)}${req}</span>
+              <textarea placeholder="${escapeHtml(c.placeholder || "")}" oninput="formValues[activeMod.id]['${c.name}']=this.value">${escapeHtml(vals[c.name] || "")}</textarea>
+              ${help}
+            </label>
+          `;
+          grid.appendChild(wrap);
+        } else if (c.type === "number") {
+          wrap.innerHTML = `
+            <label class="field">
+              <span class="lbl-text">${escapeHtml(c.label)}${req}</span>
+              <input type="number"
+                value="${escapeHtml(vals[c.name] ?? "")}"
+                ${c.step !== undefined ? `step="${c.step}"` : ""}
+                ${c.min !== undefined ? `min="${c.min}"` : ""}
+                ${c.max !== undefined ? `max="${c.max}"` : ""}
+                placeholder="${escapeHtml(c.placeholder || "")}"
+                oninput="formValues[activeMod.id]['${c.name}']=this.value">
+              ${help}
+            </label>
+          `;
+          grid.appendChild(wrap);
+        } else {
+          wrap.innerHTML = `
+            <label class="field">
+              <span class="lbl-text">${escapeHtml(c.label)}${req}</span>
+              <input type="text"
+                value="${escapeHtml(vals[c.name] || "")}"
+                placeholder="${escapeHtml(c.placeholder || "")}"
+                oninput="formValues[activeMod.id]['${c.name}']=this.value">
+              ${help}
+            </label>
+          `;
+          grid.appendChild(wrap);
+        }
+      });
+    }
+
+    function limpiarArchivo(campoName) {
+      formValues[activeMod.id][campoName] = "";
+      delete fileMeta[activeMod.id][campoName];
+      renderForm();
+    }
+
+    async function subirArchivo(campoName, file) {
+      showError("");
+      const fd = new FormData();
+      fd.append("modulo", activeMod.id);
+      fd.append("campo", campoName);
+      fd.append("file", file);
+      try {
+        const res = await fetch("/api/generadores/upload", { method: "POST", body: fd });
+        const data = await res.json();
+        if (!res.ok) { showError(data.error || "Error subiendo archivo."); return; }
+        formValues[activeMod.id][campoName] = data.path;
+        fileMeta[activeMod.id][campoName] = { nombre: data.nombre, size: data.size };
+        renderForm();
+        showToast(`Subido: ${data.nombre}`);
+      } catch (err) {
+        showError("Error de red subiendo archivo: " + err.message);
+      }
+    }
+
+    async function cargarEjemplo() {
+      if (!activeMod) return;
+      showError("");
+      try {
+        const res = await fetch(`/api/generadores/ejemplo/${activeMod.id}`, { method: "POST" });
+        const data = await res.json();
+        if (!res.ok) { showError(data.error || "No se pudo cargar el ejemplo."); return; }
+        Object.entries(data.values || {}).forEach(([k, v]) => {
+          formValues[activeMod.id][k] = v;
+        });
+        Object.entries(data.files || {}).forEach(([k, meta]) => {
+          fileMeta[activeMod.id][k] = meta;
+        });
+        renderForm();
+        showToast(data.mensaje || "Ejemplo cargado.");
+      } catch (err) {
+        showError("Error cargando ejemplo: " + err.message);
+      }
+    }
+
+    function setStatus(cls, text) {
+      const pill = document.getElementById("status-pill");
+      pill.className = "status-pill " + cls;
+      pill.textContent = text;
+    }
+
+    async function ejecutarModulo() {
+      if (!activeMod) return;
+      showError("");
+      const btn = document.getElementById("btn-run");
+      const prog = document.getElementById("progress-indet");
+      const consoleBox = document.getElementById("console-box");
+      const filesCont = document.getElementById("files-container");
+      const noFiles = document.getElementById("no-files-note");
+
+      btn.disabled = true;
+      btn.textContent = "Ejecutando…";
+      prog.style.display = "block";
+      setStatus("status-run", "Ejecutando…");
+      document.getElementById("run-duration").textContent = "";
+      filesCont.style.display = "none";
+      filesCont.innerHTML = "";
+      noFiles.style.display = "none";
+      document.getElementById("out-count").textContent = "…";
+      consoleBox.textContent = `Lanzando scripts/${activeMod.script} ...\n`;
+
+      try {
+        const res = await fetch(`/api/generadores/run/${activeMod.id}`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ params: formValues[activeMod.id] || {} }),
+        });
+        const data = await res.json();
+
+        if (!res.ok && data.error && !data.comando) {
+          showError(data.error);
+          setStatus("status-err", "Error");
+          consoleBox.textContent = "ERROR: " + data.error;
+          document.getElementById("out-count").textContent = "0 archivo(s)";
+          return;
+        }
+
+        if (data.carpeta_salida) lastOutputFolder = data.carpeta_salida;
+        document.getElementById("run-duration").textContent = data.duracion_s !== undefined ? `${data.duracion_s} s` : "";
+
+        let logHtml = `> ${escapeHtml(data.comando || "")}\n`;
+        if (data.stdout) logHtml += escapeHtml(data.stdout);
+        if (data.stderr) logHtml += `\n<span class="console-err">[STDERR]\n${escapeHtml(data.stderr)}</span>`;
+        logHtml += `\n\n[Código de salida: ${data.returncode}]`;
+        consoleBox.innerHTML = logHtml;
+        consoleBox.scrollTop = consoleBox.scrollHeight;
+
+        if (data.ok) setStatus("status-ok", "Completado");
+        else setStatus("status-err", `Error (código ${data.returncode})`);
+
+        const archivos = data.archivos || [];
+        document.getElementById("out-count").textContent = `${archivos.length} archivo(s)`;
+        if (archivos.length) {
+          filesCont.style.display = "grid";
+          filesCont.innerHTML = archivos.map(a => {
+            const extClean = (a.ext || "").replace(".", "");
+            const icon = extClean === "docx" ? "📝" : extClean === "xlsx" ? "📊" : extClean === "pdf" ? "📕" : extClean === "png" ? "🖼️" : extClean === "dxf" ? "📐" : "📄";
+            const dlBtn = a.descargable
+              ? `<a class="btn btn-gold btn-sm" href="/api/generadores/descargar?path=${encodeURIComponent(a.ruta)}" target="_blank">Descargar</a>`
+              : "";
+            const sendBtn = a.enviable_empaquetador
+              ? `<button class="btn btn-success btn-sm" onclick="enviarEmpaquetador(${escapeHtml(JSON.stringify(a.ruta))})">Enviar al Empaquetador</button>`
+              : "";
+            return `
+              <div class="out-card ext-${escapeHtml(extClean)}">
+                <div class="out-name">${icon} ${escapeHtml(a.nombre)}</div>
+                <div class="out-meta">${escapeHtml((a.ext || "").toUpperCase())} · ${fmtBytes(a.tamano)}</div>
+                <div class="out-actions">${dlBtn}${sendBtn}</div>
+              </div>
+            `;
+          }).join("");
+        } else {
+          noFiles.style.display = "block";
+        }
+      } catch (err) {
+        showError("Error de red ejecutando el script: " + err.message);
+        setStatus("status-err", "Error de red");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Ejecutar y Generar";
+        prog.style.display = "none";
+      }
+    }
+
+    async function enviarEmpaquetador(ruta) {
+      try {
+        const res = await fetch("/api/generadores/enviar_empaquetador", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ path: ruta }),
+        });
+        const data = await res.json();
+        if (!res.ok) { showError(data.error || "No se pudo enviar al Empaquetador."); return; }
+        showToast(`Copiado a ${data.carpeta_entrada}/${data.nombre} (listo en Empaquetador)`);
+      } catch (err) {
+        showError("Error enviando al Empaquetador: " + err.message);
+      }
+    }
+
+    async function abrirCarpetaSalida() {
+      const carpeta = lastOutputFolder || (activeMod && activeMod.carpeta_salida_defecto) || "salidas";
+      await fetch("/api/open_folder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ path: carpeta }),
+      });
+    }
+
+    window.addEventListener("DOMContentLoaded", () => {
+      if (MODULOS.length) selectModule(MODULOS[0].id);
+    });
+  </script>
+</body>
+</html>
