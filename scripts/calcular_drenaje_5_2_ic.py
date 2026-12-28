@@ -38,7 +38,7 @@ CARPETA_SALIDAS_DEFECTO = (
     Path("salidas") / "Calculo de drenaje, escurrentia sobre carretera y ODTs"
 )
 
-DIAMETROS_COMERCIALES_MM = (800, 1000, 1200, 1500, 1800, 2000)
+DIAMETROS_COMERCIALES_MM = (600, 800, 1000, 1200, 1500, 1800, 2000)
 MARCOS_COMERCIALES_M = ((2.0, 1.5), (2.5, 2.0), (3.0, 2.0), (3.5, 2.5), (4.0, 2.5), (5.0, 3.0))
 
 
@@ -448,6 +448,17 @@ def calcular_caudal_5_2_ic(
     return tc_h, q_m3s
 
 
+def manning_triangular_normal(q_m3s: float, b_talud: float, s: float, n: float) -> Tuple[float, float]:
+    """Devuelve (y_real_m, v_real_ms) para cuneta triangular simétrica b_talud·H:1V."""
+    if q_m3s <= 0.0:
+        return 0.0, 0.0
+    coef_geom = b_talud * ((b_talud / (2.0 * math.sqrt(1.0 + b_talud ** 2))) ** (2.0 / 3.0))
+    y_real = ((q_m3s * n) / ((s ** 0.5) * coef_geom)) ** (3.0 / 8.0)
+    area = b_talud * (y_real ** 2)
+    v_real = q_m3s / max(1e-12, area)
+    return y_real, v_real
+
+
 def manning_circular_parcial(d_m: float, llenado: float, s: float, n: float) -> Tuple[float, float]:
     """Devuelve (Q_m3s, v_ms) en sección circular parcialmente llena (h/D = llenado)."""
     h = llenado * d_m
@@ -460,13 +471,80 @@ def manning_circular_parcial(d_m: float, llenado: float, s: float, n: float) -> 
     return area * v, v
 
 
+def manning_circular_normal(
+    q_m3s: float,
+    d_m: float,
+    s: float,
+    n: float,
+    llenado_max: float = 0.75,
+) -> Optional[Tuple[float, float, float]]:
+    """Devuelve (y_real_m, h_sobre_d, v_real_ms) para caudal Q en tubo circular.
+
+    Retorna None si el caudal supera la capacidad del tubo al llenado máximo permitido.
+    """
+    if q_m3s <= 0.0:
+        return 0.0, 0.0, 0.0
+    # El caudal máximo en tubería circular ocurre hacia h/D ≈ 0.938 (tramo monótono creciente)
+    hi = min(llenado_max, 0.938)
+    q_cap, _ = manning_circular_parcial(d_m, hi, s, n)
+    if q_cap < q_m3s:
+        return None
+    lo = 1e-6
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        q_mid, _ = manning_circular_parcial(d_m, mid, s, n)
+        if q_mid < q_m3s:
+            lo = mid
+        else:
+            hi = mid
+    llenado_real = 0.5 * (lo + hi)
+    y_real = llenado_real * d_m
+    r = d_m / 2.0
+    theta = 2.0 * math.acos(max(-1.0, min(1.0, (r - y_real) / r)))
+    area = 0.5 * (r ** 2) * (theta - math.sin(theta))
+    v_real = q_m3s / max(1e-12, area)
+    return y_real, llenado_real, v_real
+
+
+def manning_marco_normal(
+    q_m3s: float,
+    ancho: float,
+    alto: float,
+    s: float,
+    n: float,
+    llenado_max: float = 0.75,
+) -> Optional[Tuple[float, float, float]]:
+    """Devuelve (y_real_m, h_sobre_H, v_real_ms) para caudal Q en marco rectangular."""
+    if q_m3s <= 0.0:
+        return 0.0, 0.0, 0.0
+    hi = alto * llenado_max
+    area_max = ancho * hi
+    perim_max = ancho + 2.0 * hi
+    q_cap = (1.0 / n) * area_max * ((area_max / perim_max) ** (2.0 / 3.0)) * (s ** 0.5)
+    if q_cap < q_m3s:
+        return None
+    lo = 1e-6
+    for _ in range(60):
+        mid = 0.5 * (lo + hi)
+        area_m = ancho * mid
+        perim_m = ancho + 2.0 * mid
+        q_mid = (1.0 / n) * area_m * ((area_m / perim_m) ** (2.0 / 3.0)) * (s ** 0.5)
+        if q_mid < q_m3s:
+            lo = mid
+        else:
+            hi = mid
+    y_real = 0.5 * (lo + hi)
+    v_real = q_m3s / max(1e-12, ancho * y_real)
+    return y_real, y_real / alto, v_real
+
+
 def predimensionar_obra(
     q_t25: float,
     q_t100: float,
     pend_pct: float,
     params: Dict[str, object],
 ) -> Tuple[str, str, str]:
-    """Propone cuneta u ODT mediante Manning cumpliendo criterios del Excel."""
+    """Propone cuneta u ODT mediante calado y velocidad reales (Manning)."""
     s = max(0.005, pend_pct / 100.0)
     n_cun_tierra = float(params.get("n_cuneta_tierra") or 0.025)
     n_cun_horm = float(params.get("n_cuneta_hormigon") or 0.015)
@@ -474,59 +552,82 @@ def predimensionar_obra(
     v_max_tierra = float(params.get("v_max_tierra") or 1.2)
     v_max_horm = float(params.get("v_max_hormigon") or 4.5)
     v_min = float(params.get("v_min_autolimpieza") or 0.6)
-    d_min_mm = int(float(params.get("diametro_min_odt") or 800))
+    d_min_mm = int(float(params.get("diametro_min_odt") or 600))
     resguardo = float(params.get("resguardo_cuneta") or 0.05)
+    h_util = float(params.get("calado_util_cuneta") or 0.30)
+    b_talud_tierra = float(params.get("talud_cuneta_tierra") or 1.5)
+    b_talud_horm = float(params.get("talud_cuneta_hormigon") or 1.0)
+    q_umbral_odt = float(params.get("q_umbral_odt") or 0.15)
     llenado_max = float(params.get("llenar_odt_max") or 0.75)
 
-    # Si Q_T100 es pequeño (< 0.25 m3/s), comprobar si una cuneta triangular/trapecial basta
-    if q_t100 < 0.25:
-        # Cuneta triangular 1.5H:1V con calado 0.30 m (libre de resguardo)
-        h_util = 0.30
-        b_talud = 1.5
-        area_c = b_talud * (h_util ** 2)
-        perim_c = 2.0 * h_util * math.sqrt(1.0 + b_talud ** 2)
-        rh_c = area_c / perim_c
-        v_tierra = (1.0 / n_cun_tierra) * (rh_c ** (2.0 / 3.0)) * (s ** 0.5)
-        q_cap_tierra = area_c * v_tierra
-        if q_t25 <= q_cap_tierra and v_tierra <= v_max_tierra:
+    q_diseno = max(0.0, q_t100, q_t25)
+    h_total = h_util + resguardo
+
+    # Mantener cuneta cuando el caudal es reducido y cabe con resguardo suficiente
+    if q_diseno < q_umbral_odt:
+        y_tierra, v_tierra = manning_triangular_normal(q_diseno, b_talud_tierra, s, n_cun_tierra)
+        if y_tierra <= h_util and v_tierra <= v_max_tierra:
+            resg_real = h_total - y_tierra
             return (
                 "Cuneta en tierra",
-                f"Triangular H={h_util + resguardo:.2f}m (resg. {resguardo:.2f}m)",
-                f"v={v_tierra:.2f} m/s <= {v_max_tierra:.1f} m/s",
-            )
-        v_horm = (1.0 / n_cun_horm) * (rh_c ** (2.0 / 3.0)) * (s ** 0.5)
-        if q_t25 <= area_c * v_horm and v_horm <= v_max_horm:
-            return (
-                "Cuneta hormigón",
-                f"Triangular rev. H={h_util + resguardo:.2f}m (resg. {resguardo:.2f}m)",
-                f"v={v_horm:.2f} m/s <= {v_max_horm:.1f} m/s",
+                f"Triangular {b_talud_tierra:g}H:1V H={h_total:.2f}m (resg. {resguardo:.2f}m)",
+                f"y_real={y_tierra:.3f} m (resg. {resg_real:.3f} m), v_real={v_tierra:.2f} m/s <= {v_max_tierra:.1f} m/s",
             )
 
-    # ODT: buscar tubo circular >= d_min_mm con h/D <= llenado_max
+        y_horm, v_horm = manning_triangular_normal(q_diseno, b_talud_horm, s, n_cun_horm)
+        if y_horm <= h_util:
+            resg_real = h_total - y_horm
+            obs = f"y_real={y_horm:.3f} m (resg. {resg_real:.3f} m), v_real={v_horm:.2f} m/s"
+            if v_horm > v_max_horm:
+                obs += (
+                    f" > {v_max_horm:.1f} m/s: prever escalonamiento/disipadores "
+                    "o revestimiento de alta resistencia"
+                )
+            else:
+                obs += f" <= {v_max_horm:.1f} m/s"
+            return (
+                "Cuneta hormigón",
+                f"Triangular rev. {b_talud_horm:g}H:1V H={h_total:.2f}m (resg. {resguardo:.2f}m)",
+                obs,
+            )
+
+    # ODT: buscar menor tubo circular >= d_min_mm con h/D <= llenado_max (no escalar por velocidad)
     for d_mm in DIAMETROS_COMERCIALES_MM:
         if d_mm < d_min_mm:
             continue
-        q_cap, v_cap = manning_circular_parcial(d_mm / 1000.0, llenado_max, s, n_odt_horm)
-        if q_cap >= q_t100 and v_cap <= v_max_horm:
-            obs = f"h/D<={llenado_max:.2f}, v={v_cap:.2f} m/s"
-            if v_cap < v_min:
-                obs += f" (aviso: v<{v_min:.1f} m/s)"
+        res_tubo = manning_circular_normal(q_diseno, d_mm / 1000.0, s, n_odt_horm, llenado_max)
+        if res_tubo is not None:
+            y_real, llenado_real, v_real = res_tubo
+            obs = (
+                f"h/D={llenado_real:.2f} (<= {llenado_max:.2f}), "
+                f"y_real={y_real:.3f} m, v_real={v_real:.2f} m/s"
+            )
+            if v_real > v_max_horm:
+                obs += (
+                    f" > {v_max_horm:.1f} m/s: prever escalonamiento/disipadores "
+                    "o revestimiento de alta resistencia"
+                )
+            elif v_real < v_min:
+                obs += f" (aviso: v_real<{v_min:.1f} m/s)"
             return "ODT", f"Tubo Ø {d_mm} mm HA", obs
 
-    # Si supera Ø 2000 mm, buscar marco prefabricado HA
+    # Solo pasar a marco prefabricado HA si el caudal supera la capacidad del tubo Ø 2000 mm
     for ancho, alto in MARCOS_COMERCIALES_M:
-        h_util = alto * llenado_max
-        area_m = ancho * h_util
-        perim_m = ancho + 2.0 * h_util
-        rh_m = area_m / perim_m
-        v_m = (1.0 / n_odt_horm) * (rh_m ** (2.0 / 3.0)) * (s ** 0.5)
-        q_m = area_m * v_m
-        if q_m >= q_t100:
-            return (
-                "ODT",
-                f"Marco HA {ancho:.1f}x{alto:.1f} m",
-                f"h/H<={llenado_max:.2f}, v={v_m:.2f} m/s",
+        res_marco = manning_marco_normal(q_diseno, ancho, alto, s, n_odt_horm, llenado_max)
+        if res_marco is not None:
+            y_real, llenado_real, v_real = res_marco
+            obs = (
+                f"h/H={llenado_real:.2f} (<= {llenado_max:.2f}), "
+                f"y_real={y_real:.3f} m, v_real={v_real:.2f} m/s"
             )
+            if v_real > v_max_horm:
+                obs += (
+                    f" > {v_max_horm:.1f} m/s: prever escalonamiento/disipadores "
+                    "o revestimiento de alta resistencia"
+                )
+            elif v_real < v_min:
+                obs += f" (aviso: v_real<{v_min:.1f} m/s)"
+            return "ODT", f"Marco HA {ancho:.1f}x{alto:.1f} m", obs
 
     return "ODT especial", "Marco doble / puente", "Caudal superior a marco 5.0x3.0 m"
 
